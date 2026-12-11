@@ -1,0 +1,2944 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Smart Flashcards — Inteligentna Nauka Języków</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#EEF2FF',
+                            100: '#E0E7FF',
+                            500: '#6366F1',
+                            600: '#4F46E5',
+                            700: '#4338CA',
+                        }
+                    },
+                    boxShadow: {
+                        'soft': '0 10px 30px -5px rgba(79, 70, 229, 0.08)',
+                        'card': '0 4px 20px -2px rgba(15, 23, 42, 0.05)',
+                        'nav': '0 -4px 24px rgba(15, 23, 42, 0.06)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Ustawienia bazowe dla stylu natywnej aplikacji mobilnej */
+        * {
+            -webkit-tap-highlight-color: transparent;
+            box-sizing: border-box;
+        }
+        body {
+            background-color: #E2E8F0;
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            color: #0F172A;
+        }
+        
+        /* Wyśrodkowana powłoka aplikacji mobilnej na desktopie (max 430px) i 100dvh na mobile */
+        #app-shell {
+            width: 100%;
+            max-width: 430px;
+            min-height: 100dvh;
+            height: 100dvh;
+            margin: 0 auto;
+            background-color: #F8FAFC;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        @media (min-width: 480px) {
+            body {
+                padding: 16px 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                min-height: 100vh;
+                background: radial-gradient(circle at top left, #E0E7FF 0%, #CBD5E1 100%);
+            }
+            #app-shell {
+                height: 860px;
+                min-height: 860px;
+                max-height: 92vh;
+                border-radius: 36px;
+                box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.25), 0 0 0 8px #0F172A;
+            }
+        }
+
+        /* Ukrycie paska przewijania z zachowaniem płynnego scrolla */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Animacja obrotu karty 3D (Flashcard Flip) */
+        .perspective-1000 {
+            perspective: 1200px;
+        }
+        .flip-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-style: preserve-3d;
+        }
+        .flip-card-inner.is-flipped {
+            transform: rotateY(180deg);
+        }
+        .flip-card-front, .flip-card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            border-radius: 24px;
+        }
+        .flip-card-back {
+            transform: rotateY(180deg);
+        }
+
+        /* Subtelne animacje wejścia widoków */
+        @keyframes fadeSlideUp {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .animate-view {
+            animation: fadeSlideUp 0.28s ease-out forwards;
+        }
+
+        /* Pulsowanie głośnika podczas odtwarzania TTS */
+        @keyframes soundWave {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.15); }
+        }
+        .speaking-pulse {
+            animation: soundWave 0.7s infinite ease-in-out;
+            background-color: #EEF2FF !important;
+            color: #4F46E5 !important;
+            border-color: #C7D2FE !important;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Główny kontener aplikacji mobilnej -->
+<div id="app-shell">
+    <!-- Toast / Powiadomienia w aplikacji (zamiast alert()) -->
+    <div id="toast-container" class="pointer-events-none absolute top-4 left-4 right-4 z-50 flex flex-col gap-2"></div>
+
+    <!-- Dynamiczna zawartość widoku -->
+    <main id="main-content" class="flex-1 overflow-y-auto no-scrollbar relative flex flex-col"></main>
+
+    <!-- Dolny pasek nawigacji (widoczny po zalogowaniu poza aktywną sesją nauki) -->
+    <nav id="bottom-nav" class="hidden bg-white/95 backdrop-blur-md border-t border-slate-100 px-4 py-2.5 shadow-nav z-30 shrink-0">
+        <div class="flex items-center justify-around">
+            <button onclick="navigate('dashboard')" data-nav="dashboard" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 rounded-2xl transition-all text-indigo-600">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+                </svg>
+                <span class="text-[11px] font-semibold">Pulpit</span>
+            </button>
+
+            <button onclick="navigate('creator')" data-nav="creator" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 rounded-2xl transition-all text-slate-400 hover:text-slate-600">
+                <div class="w-11 h-11 -mt-5 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white flex items-center justify-center shadow-lg shadow-indigo-500/30 active:scale-95 transition-transform">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                    </svg>
+                </div>
+                <span class="text-[11px] font-semibold">Nowa fiszka</span>
+            </button>
+
+            <button onclick="navigate('profile')" data-nav="profile" class="nav-btn flex flex-col items-center gap-1 py-1 px-4 rounded-2xl transition-all text-slate-400 hover:text-slate-600">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+                <span class="text-[11px] font-semibold">Konto</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Kontener na Modale -->
+    <div id="modal-root" class="hidden absolute inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"></div>
+</div>
+
+<!-- Moduł Firebase (opcjonalna synchronizacja chmurowa, gdy środowisko udostępnia konfigurację) -->
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    window.CloudSyncBridge = {
+        enabled: false,
+        db: null,
+        auth: null,
+        appId: typeof __app_id !== 'undefined' ? __app_id : 'smart-flashcards-app',
+        async init() {
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) return false;
+                const config = JSON.parse(__firebase_config);
+                if (!config || !config.apiKey) return false;
+
+                const app = initializeApp(config);
+                this.auth = getAuth(app);
+                this.db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(this.auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(this.auth);
+                }
+
+                this.enabled = !!this.auth.currentUser;
+                return this.enabled;
+            } catch (e) {
+                this.enabled = false;
+                return false;
+            }
+        },
+        async saveCloudRecord(key, jsonValue) {
+            if (!this.enabled || !this.auth?.currentUser || !this.db) return;
+            try {
+                const uid = this.auth.currentUser.uid;
+                const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '_');
+                const ref = doc(this.db, 'artifacts', this.appId, 'users', uid, 'sf_vault', safeKey);
+                await setDoc(ref, { payload: jsonValue, updatedAt: Date.now() }, { merge: true });
+            } catch (e) {
+                // Cichy fallback na lokalne warstwy pamięci
+            }
+        },
+        async loadCloudRecord(key) {
+            if (!this.enabled || !this.auth?.currentUser || !this.db) return null;
+            try {
+                const uid = this.auth.currentUser.uid;
+                const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '_');
+                const ref = doc(this.db, 'artifacts', this.appId, 'users', uid, 'sf_vault', safeKey);
+                const snap = await getDoc(ref);
+                if (snap.exists() && snap.data()?.payload) {
+                    return snap.data().payload;
+                }
+            } catch (e) {
+                return null;
+            }
+            return null;
+        }
+    };
+</script>
+
+<script>
+/**
+ * ============================================================================
+ * KONFIGURACJA API, JĘZYKÓW ORAZ DANYCH STARTOWYCH (SMART FLASHCARDS)
+ * ============================================================================
+ */
+const apiKey = ""; // Środowisko automatycznie wstrzykuje klucz podczas wywołania fetch
+
+const LANGUAGES = {
+    pl: { code: 'pl', name: 'Polski', flag: 'PL', tts: 'pl-PL' },
+    en: { code: 'en', name: 'Angielski', flag: 'EN', tts: 'en-US' },
+    es: { code: 'es', name: 'Hiszpański', flag: 'ES', tts: 'es-ES' },
+    de: { code: 'de', name: 'Niemiecki', flag: 'DE', tts: 'de-DE' },
+    fr: { code: 'fr', name: 'Francuski', flag: 'FR', tts: 'fr-FR' },
+    it: { code: 'it', name: 'Włoski', flag: 'IT', tts: 'it-IT' },
+    ja: { code: 'ja', name: 'Japoński', flag: 'JP', tts: 'ja-JP' }
+};
+
+// Inteligentny słownik zapasowy offline (natychmiastowy fallback dla 1-Click Creator)
+const OFFLINE_DICTIONARY = {
+    en: {
+        'jabłko': { translation: 'apple', example: 'I ate a crisp green apple for breakfast.', mnemonic: 'Apple jak znany telefon z nadgryzionym jabłkiem!' },
+        'truskawka': { translation: 'strawberry', example: 'Fresh strawberries taste amazing with cream.', mnemonic: 'Słoma (straw) + jagoda (berry) = truskawka rosnąca na słomie.' },
+        'chleb': { translation: 'bread', example: 'We bought warm sourdough bread from the bakery.', mnemonic: 'Brzmi podobnie do imienia Brad (Pitt), który je kanapkę.' },
+        'kawa': { translation: 'coffee', example: 'I need a strong cup of coffee every morning.', mnemonic: 'Kawa = Coffee (prawie tak samo brzmi!).' },
+        'woda': { translation: 'water', example: 'Remember to drink plenty of water during the day.', mnemonic: 'Woda -> Water (wymawiaj: łoter).' },
+        'szczęście': { translation: 'happiness', example: 'True happiness comes from small everyday moments.', mnemonic: 'Happy (szczęśliwy) + ness.' },
+        'lotnisko': { translation: 'airport', example: 'We arrived at the airport two hours before the flight.', mnemonic: 'Air (powietrze) + port (port powietrzny).' },
+        'rachunek': { translation: 'bill', example: 'Could we have the bill, please?', mnemonic: 'Wujek Bill zawsze płaci rachunek w restauracji.' },
+        'książka': { translation: 'book', example: 'She is reading a fascinating sci-fi book.', mnemonic: 'Buk (drzewo) dostarcza papieru na book (książkę).' },
+        'samochód': { translation: 'car', example: 'He parked his electric car near the station.', mnemonic: 'Karoca bez koni to po prostu car.' }
+    },
+    es: {
+        'jabłko': { translation: 'la manzana', example: 'Me gusta comer una manzana roja cada día.', mnemonic: 'Manzana brzmi jak imię Marzena jedząca jabłko.' },
+        'dworzec': { translation: 'la estación', example: 'El tren sale de la estación central a las diez.', mnemonic: 'Estación = stacja / dworzec.' },
+        'rachunek': { translation: 'la cuenta', example: 'Camarero, la cuenta por favor.', mnemonic: 'Konto (cuenta) w banku uszczupla się po zapłaceniu rachunku.' },
+        'woda': { translation: 'el agua', example: 'Quiero un vaso de agua fría, por favor.', mnemonic: 'Agua jak Aqua Park!' },
+        'piwo': { translation: 'la cerveza', example: 'Tomamos una cerveza fría en la plaza.', mnemonic: 'Serwują (cerveza) zimne piwo w upalny dzień.' },
+        'bilet': { translation: 'el billete', example: 'Compré un billete de ida y vuelta a Madrid.', mnemonic: 'Billete brzmi niemal identycznie jak polski bilet.' },
+        'dzień dobry': { translation: 'buenos días', example: '¡Buenos días! ¿Cómo estás hoy?', mnemonic: 'Bueno (dobre) + días (dni).' },
+        'dziękuję': { translation: 'gracias', example: 'Muchas gracias por tu ayuda.', mnemonic: 'Gracja z jaką ktoś dziękuje — gracias!' }
+    },
+    de: {
+        'jabłko': { translation: 'der Apfel', example: 'Ich esse jeden Morgen einen frischen Apfel.', mnemonic: 'Apfel jak Apple!' },
+        'chleb': { translation: 'das Brot', example: 'Das frische Brot riecht wunderbar.', mnemonic: 'Brot — bez chleba nie ma roboty.' },
+        'woda': { translation: 'das Wasser', example: 'Ein Glas Wasser, bitte.', mnemonic: 'Wasser brzmi jak water.' },
+        'dziękuję': { translation: 'danke', example: 'Danke schön für deine Hilfe!', mnemonic: 'Danke — klasyk!' }
+    },
+    fr: {
+        'jabłko': { translation: 'la pomme', example: 'Je mange une pomme verte.', mnemonic: 'Pomme jak pomada o zapachu jabłka.' },
+        'chleb': { translation: 'le pain', example: 'J’achète du pain frais à la boulangerie.', mnemonic: 'Pain (wymawiaj: pę) — chleb pęka w piecu.' },
+        'dziękuję': { translation: 'merci', example: 'Merci beaucoup pour votre aide.', mnemonic: 'Merci jak znane czekoladki!' }
+    },
+    it: {
+        'jabłko': { translation: 'la mela', example: 'Mangio una mela ogni giorno.', mnemonic: 'Mela brzmi jak imię Melania jedząca jabłko.' },
+        'kawa': { translation: 'il caffè', example: 'Prendo un caffè espresso al bar.', mnemonic: 'Caffè — kawa po włosku.' },
+        'dziękuję': { translation: 'grazie', example: 'Grazie mille per tutto!', mnemonic: 'Grazie — pełne gracji podziękowanie.' }
+    },
+    ja: {
+        'jabłko': { translation: 'りんご (ringo)', example: '毎朝りんごを食べます。(Maiasa ringo o tabemasu.)', mnemonic: 'Ringo Starr z The Beatles je czerwone jabłko!' },
+        'woda': { translation: '水 (mizu)', example: 'お水をください。(Omizu o kudasai.)', mnemonic: 'Mizu brzmi jak „misa” pełna czystej wody.' },
+        'dziękuję': { translation: 'ありがとう (arigatō)', example: 'どうもありがとうございます。(Dōmo arigatō gozaimasu.)', mnemonic: 'Aligator (arigato) kłania się i grzecznie dziękuje.' }
+    }
+};
+
+// Domyślne talie dla nowego użytkownika lub konta Demo
+function createDefaultData() {
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    return {
+        streak: 5,
+        lastStudyDate: new Date().toDateString(),
+        decks: [
+            {
+                id: 'deck-food',
+                name: 'Jedzenie',
+                sourceLang: 'pl',
+                targetLang: 'en',
+                color: 'indigo',
+                cards: [
+                    {
+                        id: 'c-1',
+                        source: 'jabłko',
+                        target: 'apple',
+                        example: 'I ate a green apple before my morning run.',
+                        mnemonic: 'Apple jak logo słynnego smartfona z nadgryzionym jabłkiem.',
+                        mastery: 100,
+                        interval: 14,
+                        dueDate: now + 10 * dayMs,
+                        lapses: 0
+                    },
+                    {
+                        id: 'c-2',
+                        source: 'chleb na zakwasie',
+                        target: 'sourdough bread',
+                        example: 'We bought fresh sourdough bread from the local bakery.',
+                        mnemonic: 'Sour (kwaśny) + dough (ciasto) = kwaśne ciasto, czyli zakwas!',
+                        mastery: 90,
+                        interval: 7,
+                        dueDate: now + 5 * dayMs,
+                        lapses: 0
+                    },
+                    {
+                        id: 'c-3',
+                        source: 'truskawka',
+                        target: 'strawberry',
+                        example: 'Fresh strawberries are my favorite summer snack.',
+                        mnemonic: 'Straw (słoma) + berry (jagoda) — owoce wyściełane słomą.',
+                        mastery: 85,
+                        interval: 6,
+                        dueDate: now + 4 * dayMs,
+                        lapses: 0
+                    },
+                    {
+                        id: 'c-4',
+                        source: 'cynamon',
+                        target: 'cinnamon',
+                        example: 'She sprinkled a little cinnamon on her cappuccino.',
+                        mnemonic: 'Cinnamon brzmi jak „syna mam” — syn uwielbia bułeczki z cynamonem.',
+                        mastery: 35,
+                        interval: 1,
+                        dueDate: now - 2 * 3600 * 1000,
+                        lapses: 2
+                    },
+                    {
+                        id: 'c-5',
+                        source: 'bakłażan',
+                        target: 'eggplant',
+                        example: 'Grilled eggplant with olive oil tastes delicious.',
+                        mnemonic: 'Egg (jajko) + plant (roślina) — młode białe bakłażany wyglądają jak jajka na krzaku!',
+                        mastery: 90,
+                        interval: 8,
+                        dueDate: now - 1 * 3600 * 1000,
+                        lapses: 1
+                    }
+                ]
+            },
+            {
+                id: 'deck-madrid',
+                name: 'Podróż do Madrytu',
+                sourceLang: 'pl',
+                targetLang: 'es',
+                color: 'emerald',
+                cards: [
+                    {
+                        id: 'c-101',
+                        source: 'Poproszę rachunek',
+                        target: 'La cuenta, por favor',
+                        example: 'Camarero, la cuenta por favor, tenemos prisa.',
+                        mnemonic: 'Cuenta brzmi jak „konto” — czas rozliczyć konto za kolację.',
+                        mastery: 85,
+                        interval: 7,
+                        dueDate: now + 5 * dayMs,
+                        lapses: 0
+                    },
+                    {
+                        id: 'c-102',
+                        source: 'dworzec kolejowy',
+                        target: 'la estación de tren',
+                        example: 'La estación de tren de Atocha es enorme y muy bonita.',
+                        mnemonic: 'Estación to po prostu „stacja”.',
+                        mastery: 40,
+                        interval: 1,
+                        dueDate: now - 3600 * 1000,
+                        lapses: 1
+                    },
+                    {
+                        id: 'c-103',
+                        source: 'bilet w obie strony',
+                        target: 'el billete de ida y vuelta',
+                        example: 'Quiero comprar un billete de ida y vuelta a Toledo.',
+                        mnemonic: 'Ida (iść tam) y vuelta (wolta/zawrót z powrotem).',
+                        mastery: 0,
+                        interval: 0,
+                        dueDate: now,
+                        lapses: 0
+                    },
+                    {
+                        id: 'c-104',
+                        source: 'Gdzie jest najbliższe metro?',
+                        target: '¿Dónde está el metro más cercano?',
+                        example: 'Perdone, ¿dónde está el metro más cercano?',
+                        mnemonic: 'Dónde = dokąd/gdzie, cercano = blisko (jak cyrkiel zakreślający bliski krąg).',
+                        mastery: 20,
+                        interval: 1,
+                        dueDate: now - 5000,
+                        lapses: 2
+                    }
+                ]
+            }
+        ]
+    };
+}
+
+/**
+ * ============================================================================
+ * WIELOWARSTWOWY SILNIK TRWAŁOŚCI DANYCH (STORAGE ENGINE)
+ * Warstwy: Memory Cache + localStorage + IndexedDB + window.name + Firebase
+ * ============================================================================
+ */
+const STORAGE_KEYS = {
+    USERS: 'sf_users_db_v2',
+    SESSION: 'sf_active_session_v2',
+    SAVED_CREDENTIALS: 'sf_saved_credentials_v2',
+    DATA_PREFIX: 'sf_user_data_v2_'
+};
+
+const VaultStorage = {
+    memoryCache: {},
+    dbName: 'SmartFlashcardsVaultDB',
+    storeName: 'kv_store',
+    db: null,
+    activeLayers: {
+        localStorage: false,
+        indexedDB: false,
+        windowName: false,
+        cloud: false
+    },
+
+    async init() {
+        // 1. Test dostępności localStorage
+        try {
+            const testKey = '__sf_ls_test__';
+            window.localStorage.setItem(testKey, '1');
+            window.localStorage.removeItem(testKey);
+            this.activeLayers.localStorage = true;
+        } catch (e) {
+            this.activeLayers.localStorage = false;
+        }
+
+        // 2. Odczyt z window.name (przetrwa przeładowanie strony nawet w restrykcyjnych iframe)
+        try {
+            if (window.name && window.name.startsWith('SF_VAULT:')) {
+                const parsed = JSON.parse(window.name.slice(9));
+                if (parsed && typeof parsed === 'object') {
+                    Object.assign(this.memoryCache, parsed);
+                }
+            }
+            this.activeLayers.windowName = true;
+        } catch (e) {
+            this.activeLayers.windowName = false;
+        }
+
+        // 3. Synchronizacja z localStorage do pamięci
+        if (this.activeLayers.localStorage) {
+            try {
+                for (let i = 0; i < window.localStorage.length; i++) {
+                    const k = window.localStorage.key(i);
+                    if (k && k.startsWith('sf_')) {
+                        const val = window.localStorage.getItem(k);
+                        if (val !== null) this.memoryCache[k] = val;
+                    }
+                }
+            } catch (e) {}
+        }
+
+        // 4. Inicjalizacja IndexedDB (niezawodna trwała baza przeglądarkowa)
+        try {
+            await this._initIndexedDB();
+            this.activeLayers.indexedDB = true;
+            await this._hydrateFromIndexedDB();
+        } catch (e) {
+            this.activeLayers.indexedDB = false;
+        }
+
+        // 5. Opcjonalna inicjalizacja Firebase Cloud Sync
+        try {
+            if (window.CloudSyncBridge) {
+                const ok = await window.CloudSyncBridge.init();
+                this.activeLayers.cloud = ok;
+                if (ok) {
+                    const keysToSync = [STORAGE_KEYS.USERS, STORAGE_KEYS.SESSION, STORAGE_KEYS.SAVED_CREDENTIALS];
+                    for (const k of keysToSync) {
+                        const cloudVal = await window.CloudSyncBridge.loadCloudRecord(k);
+                        if (cloudVal && !this.memoryCache[k]) {
+                            this.memoryCache[k] = cloudVal;
+                            this._persistLocal(k, cloudVal);
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            this.activeLayers.cloud = false;
+        }
+
+        // Zapisz stan z powrotem do wszystkich warstw, aby wyrównać spójność
+        this._syncWindowName();
+    },
+
+    _initIndexedDB() {
+        return new Promise((resolve, reject) => {
+            if (!('indexedDB' in window)) return reject(new Error('No IndexedDB'));
+            const req = window.indexedDB.open(this.dbName, 1);
+            req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(this.storeName)) {
+                    db.createObjectStore(this.storeName);
+                }
+            };
+            req.onsuccess = (e) => {
+                this.db = e.target.result;
+                resolve();
+            };
+            req.onerror = () => reject(req.error);
+        });
+    },
+
+    _hydrateFromIndexedDB() {
+        return new Promise((resolve) => {
+            if (!this.db) return resolve();
+            try {
+                const tx = this.db.transaction(this.storeName, 'readonly');
+                const store = tx.objectStore(this.storeName);
+                const keysReq = store.getAllKeys();
+                const valsReq = store.getAll();
+                tx.oncomplete = () => {
+                    const keys = keysReq.result || [];
+                    const vals = valsReq.result || [];
+                    keys.forEach((k, idx) => {
+                        if (vals[idx] !== undefined && vals[idx] !== null) {
+                            this.memoryCache[k] = vals[idx];
+                            if (this.activeLayers.localStorage) {
+                                try { window.localStorage.setItem(k, vals[idx]); } catch (e) {}
+                            }
+                        }
+                    });
+                    resolve();
+                };
+                tx.onerror = () => resolve();
+            } catch (e) {
+                resolve();
+            }
+        });
+    },
+
+    _syncWindowName() {
+        try {
+            window.name = 'SF_VAULT:' + JSON.stringify(this.memoryCache);
+        } catch (e) {}
+    },
+
+    _persistLocal(key, serializedValue) {
+        // Warstwa A: Memory Cache
+        this.memoryCache[key] = serializedValue;
+
+        // Warstwa B: window.name
+        this._syncWindowName();
+
+        // Warstwa C: localStorage
+        if (this.activeLayers.localStorage) {
+            try {
+                window.localStorage.setItem(key, serializedValue);
+            } catch (e) {}
+        }
+
+        // Warstwa D: IndexedDB
+        if (this.db) {
+            try {
+                const tx = this.db.transaction(this.storeName, 'readwrite');
+                tx.objectStore(this.storeName).put(serializedValue, key);
+            } catch (e) {}
+        }
+    },
+
+    setJSON(key, value) {
+        try {
+            const serialized = JSON.stringify(value);
+            this._persistLocal(key, serialized);
+
+            // Warstwa E: Firebase Firestore (asynchronicznie w tle)
+            if (this.activeLayers.cloud && window.CloudSyncBridge) {
+                window.CloudSyncBridge.saveCloudRecord(key, serialized);
+            }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    getJSON(key, fallback = null) {
+        try {
+            if (this.memoryCache[key] !== undefined) {
+                return JSON.parse(this.memoryCache[key]);
+            }
+            if (this.activeLayers.localStorage) {
+                const raw = window.localStorage.getItem(key);
+                if (raw !== null) {
+                    this.memoryCache[key] = raw;
+                    return JSON.parse(raw);
+                }
+            }
+        } catch (e) {}
+        return fallback;
+    },
+
+    remove(key) {
+        try {
+            delete this.memoryCache[key];
+            this._syncWindowName();
+            if (this.activeLayers.localStorage) {
+                try { window.localStorage.removeItem(key); } catch (e) {}
+            }
+            if (this.db) {
+                try {
+                    const tx = this.db.transaction(this.storeName, 'readwrite');
+                    tx.objectStore(this.storeName).delete(key);
+                } catch (e) {}
+            }
+            if (this.activeLayers.cloud && window.CloudSyncBridge) {
+                window.CloudSyncBridge.saveCloudRecord(key, '');
+            }
+        } catch (e) {}
+    }
+};
+
+/**
+ * ============================================================================
+ * ZARZĄDZANIE STANEM APLIKACJI, KONTAMI I ZAPISANYMI DANYMI LOGOWANIA
+ * ============================================================================
+ */
+let state = {
+    isBooting: true,
+    currentUser: null,
+    userData: null,
+    view: 'auth', // 'auth' | 'forgot' | 'reset' | 'dashboard' | 'creator' | 'study' | 'deck-detail' | 'profile'
+    authMode: 'login', // 'login' | 'register'
+    showAuthPassword: false,
+    resetEmail: '',
+    selectedDeckId: null,
+    creatorDeckId: null,
+    editingCardId: null,
+    searchQuery: '',
+    studySession: {
+        deckId: null,
+        queue: [],
+        currentIndex: 0,
+        isFlipped: false,
+        hintShown: false,
+        reviewedCount: 0,
+        masteredInSession: 0,
+        initialProgress: 0,
+        completed: false
+    }
+};
+
+// Pobierz listę zapisanych kont do szybkiego logowania
+function getSavedCredentialsList() {
+    const list = VaultStorage.getJSON(STORAGE_KEYS.SAVED_CREDENTIALS, []);
+    return Array.isArray(list) ? list : [];
+}
+
+// Zapisz lub zaktualizuj dane logowania w liście "Zapisane konta"
+function saveCredentialsToVault(user) {
+    if (!user || !user.email) return;
+    let list = getSavedCredentialsList();
+    list = list.filter(item => item.email.toLowerCase() !== user.email.toLowerCase());
+    list.unshift({
+        email: user.email,
+        password: user.password,
+        name: user.name || user.email.split('@')[0],
+        savedAt: Date.now()
+    });
+    // Zachowaj do 5 ostatnich zapisanych kont
+    VaultStorage.setJSON(STORAGE_KEYS.SAVED_CREDENTIALS, list.slice(0, 5));
+}
+
+// Usuń konkretne zapisane dane logowania
+function removeSavedCredential(email) {
+    let list = getSavedCredentialsList();
+    list = list.filter(item => item.email.toLowerCase() !== email.toLowerCase());
+    VaultStorage.setJSON(STORAGE_KEYS.SAVED_CREDENTIALS, list);
+
+    // Jeśli usunięto aktualnie zalogowanego użytkownika z listy zapamiętanych, usuń też auto-login
+    const session = VaultStorage.getJSON(STORAGE_KEYS.SESSION, null);
+    if (session && session.email?.toLowerCase() === email.toLowerCase()) {
+        VaultStorage.remove(STORAGE_KEYS.SESSION);
+    }
+
+    showToast('Usunięto zapisane dane logowania.', 'info');
+    render();
+}
+
+// Wyczyść wszystkie zapisane dane logowania
+function clearAllSavedCredentials() {
+    VaultStorage.setJSON(STORAGE_KEYS.SAVED_CREDENTIALS, []);
+    VaultStorage.remove(STORAGE_KEYS.SESSION);
+    showToast('Wyczyszczono wszystkie zapisane dane logowania.', 'info');
+    render();
+}
+
+// Inicjalizacja bazy użytkowników oraz automatycznego logowania
+async function initStorage() {
+    await VaultStorage.init();
+
+    const users = VaultStorage.getJSON(STORAGE_KEYS.USERS, []);
+    if (!users.find(u => u.email === 'demo@smartflashcards.pl')) {
+        users.push({
+            email: 'demo@smartflashcards.pl',
+            password: 'password123',
+            name: 'Alex',
+            createdAt: Date.now()
+        });
+        VaultStorage.setJSON(STORAGE_KEYS.USERS, users);
+    }
+
+    // Sprawdź aktywną zapamiętaną sesję (Auto-login po odświeżeniu lub ponownym otwarciu)
+    const savedSession = VaultStorage.getJSON(STORAGE_KEYS.SESSION, null);
+    state.isBooting = false;
+
+    if (savedSession && savedSession.email) {
+        let user = users.find(u => u.email.toLowerCase() === savedSession.email.toLowerCase());
+        // Jeśli konto było w sesji, odtwórz je nawet gdyby cache użytkowników wymagał uzupełnienia
+        if (!user && savedSession.password) {
+            user = {
+                email: savedSession.email,
+                password: savedSession.password,
+                name: savedSession.name || savedSession.email.split('@')[0],
+                createdAt: Date.now()
+            };
+            users.push(user);
+            VaultStorage.setJSON(STORAGE_KEYS.USERS, users);
+        }
+        if (user) {
+            await loginSuccess(user, true, true);
+            return;
+        }
+    }
+    render();
+}
+
+async function getUserData(email) {
+    const key = STORAGE_KEYS.DATA_PREFIX + email.toLowerCase();
+    let data = VaultStorage.getJSON(key, null);
+
+    // Spróbuj pobrać z chmury, jeśli lokalnie brak danych
+    if (!data && VaultStorage.activeLayers.cloud && window.CloudSyncBridge) {
+        const cloudRaw = await window.CloudSyncBridge.loadCloudRecord(key);
+        if (cloudRaw) {
+            try {
+                data = JSON.parse(cloudRaw);
+                VaultStorage.setJSON(key, data);
+            } catch (e) {}
+        }
+    }
+
+    if (data && Array.isArray(data.decks)) {
+        return data;
+    }
+    const fresh = createDefaultData();
+    VaultStorage.setJSON(key, fresh);
+    return fresh;
+}
+
+function saveUserData() {
+    if (!state.currentUser || !state.userData) return;
+    const key = STORAGE_KEYS.DATA_PREFIX + state.currentUser.email.toLowerCase();
+    VaultStorage.setJSON(key, state.userData);
+}
+
+/**
+ * ============================================================================
+ * POWIADOMIENIA (TOAST) I SYNTEZA MOWY (WEB SPEECH API - TTS)
+ * ============================================================================
+ */
+function showToast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    
+    const styles = {
+        info: 'bg-slate-900 text-white border-slate-800',
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        warning: 'bg-amber-500 text-white border-amber-400',
+        error: 'bg-rose-600 text-white border-rose-500'
+    };
+
+    const icons = {
+        info: `<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
+        success: `<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>`,
+        warning: `<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>`,
+        error: `<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>`
+    };
+
+    toast.className = `${styles[type] || styles.info} border px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2.5 text-xs font-medium transition-all duration-300 transform -translate-y-2 opacity-0`;
+    toast.innerHTML = `${icons[type] || icons.info}<span>${message}</span>`;
+    
+    container.appendChild(toast);
+    requestAnimationFrame(() => {
+        toast.classList.remove('-translate-y-2', 'opacity-0');
+    });
+
+    setTimeout(() => {
+        toast.classList.add('-translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+    }, 3200);
+}
+
+function speakText(text, langCode, btnElement = null, rate = 0.92) {
+    if (!text) return;
+    if (!('speechSynthesis' in window)) {
+        showToast('Twoja przeglądarka nie obsługuje syntezy mowy.', 'warning');
+        return;
+    }
+
+    try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        const langObj = LANGUAGES[langCode] || LANGUAGES.en;
+        utterance.lang = langObj.tts;
+        utterance.rate = rate;
+
+        const voices = window.speechSynthesis.getVoices();
+        const matchingVoice = voices.find(v => v.lang.startsWith(langObj.code));
+        if (matchingVoice) {
+            utterance.voice = matchingVoice;
+        }
+
+        if (btnElement) {
+            document.querySelectorAll('.speaking-pulse').forEach(el => el.classList.remove('speaking-pulse'));
+            btnElement.classList.add('speaking-pulse');
+            utterance.onend = () => btnElement.classList.remove('speaking-pulse');
+            utterance.onerror = () => btnElement.classList.remove('speaking-pulse');
+        }
+
+        window.speechSynthesis.speak(utterance);
+    } catch (e) {
+        console.warn('TTS error:', e);
+    }
+}
+
+if ('speechSynthesis' in window) {
+    window.speechSynthesis.getVoices();
+}
+
+/**
+ * ============================================================================
+ * INTEGRACJA Z GEMINI API (1-CLICK CREATOR + MNEMOTECHNIKI AI)
+ * ============================================================================
+ */
+async function fetchWithRetry(url, options, maxRetries = 2) {
+    let delay = 1000;
+    for (let i = 0; i < maxRetries; i++) {
+        try {
+            const response = await fetch(url, options);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return await response.json();
+        } catch (err) {
+            if (i === maxRetries - 1) throw err;
+            await new Promise(res => setTimeout(res, delay));
+            delay *= 2;
+        }
+    }
+}
+
+async function generateFlashcardAI(word, sourceLangCode, targetLangCode) {
+    const cleanWord = word.trim();
+    const lowerWord = cleanWord.toLowerCase();
+    const sourceName = LANGUAGES[sourceLangCode]?.name || 'Polski';
+    const targetName = LANGUAGES[targetLangCode]?.name || 'Angielski';
+
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+    
+    const prompt = `Przetłumacz słowo lub zwrot "${cleanWord}" z języka ${sourceName} na język ${targetName}.
+    Podaj też krótkie, naturalne przykładowe zdanie w języku ${targetName} z użyciem tego słowa oraz zabawne lub obrazowe skojarzenie pamięciowe (mnemotechnikę) po polsku pomagające zapamiętać brzmienie obcego słowa.`;
+
+    const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: {
+                type: "OBJECT",
+                properties: {
+                    translation: { type: "STRING", description: "Tłumaczenie słowa/zwrotu w języku docelowym" },
+                    example: { type: "STRING", description: "Krótkie przykładowe zdanie w języku docelowym" },
+                    mnemonic: { type: "STRING", description: "Krótkie, kreatywne skojarzenie pamięciowe po polsku" }
+                },
+                required: ["translation", "example", "mnemonic"]
+            }
+        }
+    };
+
+    try {
+        const result = await fetchWithRetry(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }, 2);
+
+        const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) {
+            return JSON.parse(text);
+        }
+    } catch (error) {
+        const dictForLang = OFFLINE_DICTIONARY[targetLangCode] || {};
+        if (dictForLang[lowerWord]) {
+            return dictForLang[lowerWord];
+        }
+        return {
+            translation: `[${targetLangCode.toUpperCase()}] ${cleanWord}`,
+            example: `Example sentence using "${cleanWord}" in ${targetName}.`,
+            mnemonic: `Wyobraź sobie zabawny obrazek przedstawiający: "${cleanWord}" w zupełnie nietypowej sytuacji!`
+        };
+    }
+}
+
+/**
+ * ============================================================================
+ * LOGIKA ALGORYTMU POWTÓREK (SPACED REPETITION) I OBLICZEŃ POSTĘPU
+ * ============================================================================
+ */
+function getDeckStats(deck) {
+    const total = deck.cards.length;
+    if (total === 0) {
+        return { total: 0, progress: 0, dueCount: 0, masteredCount: 0 };
+    }
+    const now = Date.now();
+    const sumMastery = deck.cards.reduce((acc, c) => acc + (c.mastery || 0), 0);
+    const progress = Math.round(sumMastery / total);
+    const dueCount = deck.cards.filter(c => (c.dueDate || 0) <= now).length;
+    const masteredCount = deck.cards.filter(c => (c.mastery || 0) >= 80).length;
+
+    return { total, progress, dueCount, masteredCount };
+}
+
+function getTotalDueCount() {
+    if (!state.userData) return 0;
+    return state.userData.decks.reduce((acc, deck) => acc + getDeckStats(deck).dueCount, 0);
+}
+
+function buildStudyQueue(deck) {
+    const now = Date.now();
+    const dueReview = deck.cards
+        .filter(c => c.dueDate <= now && c.mastery > 0)
+        .sort((a, b) => (a.mastery - b.mastery) || (b.lapses - a.lapses));
+
+    const brandNew = deck.cards.filter(c => c.mastery === 0);
+
+    let queue = [];
+    let i = 0, j = 0;
+    while (i < dueReview.length || j < brandNew.length) {
+        if (i < dueReview.length) queue.push({ ...dueReview[i++] });
+        if (i < dueReview.length) queue.push({ ...dueReview[i++] });
+        if (j < brandNew.length) queue.push({ ...brandNew[j++] });
+    }
+
+    if (queue.length === 0 && deck.cards.length > 0) {
+        queue = [...deck.cards]
+            .sort((a, b) => a.mastery - b.mastery)
+            .slice(0, 5)
+            .map(c => ({ ...c }));
+    }
+
+    return queue;
+}
+
+/**
+ * ============================================================================
+ * NAWIGACJA I OBSŁUGA UŻYTKOWNIKA (AUTH + AUTO-LOGIN + ZAPISANE KONTA)
+ * ============================================================================
+ */
+function navigate(viewName, params = {}) {
+    window.speechSynthesis?.cancel();
+    state.view = viewName;
+    if (params.deckId !== undefined) state.selectedDeckId = params.deckId;
+    if (params.creatorDeckId !== undefined) state.creatorDeckId = params.creatorDeckId;
+    if (params.editingCardId !== undefined) state.editingCardId = params.editingCardId;
+    else if (viewName !== 'creator') state.editingCardId = null;
+    if (params.resetSearch) state.searchQuery = '';
+
+    render();
+}
+
+async function loginSuccess(user, rememberMe = true, silent = false) {
+    state.currentUser = user;
+    state.userData = await getUserData(user.email);
+
+    const today = new Date().toDateString();
+    if (state.userData.lastStudyDate !== today) {
+        state.userData.lastStudyDate = today;
+        saveUserData();
+    }
+
+    if (rememberMe) {
+        // 1. Zapisz aktywną sesję (do automatycznego logowania po ponownym otwarciu)
+        VaultStorage.setJSON(STORAGE_KEYS.SESSION, {
+            email: user.email,
+            password: user.password,
+            name: user.name,
+            loggedAt: Date.now()
+        });
+        // 2. Zapisz w trwałej liście "Zapisane konta" (przetrwa nawet kliknięcie Wyloguj)
+        saveCredentialsToVault(user);
+    } else {
+        VaultStorage.remove(STORAGE_KEYS.SESSION);
+    }
+
+    if (!silent) {
+        const suffix = rememberMe ? ' (Dane logowania zapisane)' : '';
+        showToast(`Witaj, ${user.name}!${suffix}`, 'success');
+    }
+    navigate('dashboard');
+}
+
+// Logowanie jednym kliknięciem z karty "Zapisane konta"
+function loginWithSavedAccount(email) {
+    const savedList = getSavedCredentialsList();
+    const saved = savedList.find(s => s.email.toLowerCase() === email.toLowerCase());
+    if (!saved) {
+        showToast('Nie znaleziono zapisanych danych dla tego konta.', 'error');
+        return;
+    }
+
+    // Upewnij się, że konto istnieje w głównej bazie użytkowników
+    const users = VaultStorage.getJSON(STORAGE_KEYS.USERS, []);
+    let user = users.find(u => u.email.toLowerCase() === saved.email.toLowerCase());
+    if (!user) {
+        user = {
+            email: saved.email,
+            password: saved.password,
+            name: saved.name || saved.email.split('@')[0],
+            createdAt: saved.savedAt || Date.now()
+        };
+        users.push(user);
+        VaultStorage.setJSON(STORAGE_KEYS.USERS, users);
+    }
+
+    loginSuccess(user, true);
+}
+
+function handleDemoLogin() {
+    const users = VaultStorage.getJSON(STORAGE_KEYS.USERS, []);
+    let demoUser = users.find(u => u.email === 'demo@smartflashcards.pl');
+    if (!demoUser) {
+        demoUser = { email: 'demo@smartflashcards.pl', password: 'password123', name: 'Alex', createdAt: Date.now() };
+        users.push(demoUser);
+        VaultStorage.setJSON(STORAGE_KEYS.USERS, users);
+    }
+    loginSuccess(demoUser, true);
+}
+
+function handleAuthSubmit(e) {
+    e.preventDefault();
+    const emailInput = document.getElementById('login-email');
+    const passwordInput = document.getElementById('login-password');
+    const nameInput = document.getElementById('register-name');
+    const rememberCheckbox = document.getElementById('auth-remember');
+
+    const email = (emailInput?.value || '').trim().toLowerCase();
+    const password = passwordInput?.value || '';
+    const remember = rememberCheckbox ? rememberCheckbox.checked : true;
+
+    if (!email || !email.includes('@')) {
+        showToast('Podaj poprawny adres e-mail.', 'error');
+        return;
+    }
+    if (password.length < 4) {
+        showToast('Hasło musi mieć minimum 4 znaki.', 'error');
+        return;
+    }
+
+    const users = VaultStorage.getJSON(STORAGE_KEYS.USERS, []);
+
+    if (state.authMode === 'login') {
+        const user = users.find(u => u.email.toLowerCase() === email && u.password === password);
+        if (!user) {
+            showToast('Nieprawidłowy adres e-mail lub hasło.', 'error');
+            return;
+        }
+        loginSuccess(user, remember);
+    } else {
+        if (users.find(u => u.email.toLowerCase() === email)) {
+            showToast('Konto o tym adresie e-mail już istnieje. Zaloguj się.', 'warning');
+            return;
+        }
+        const customName = (nameInput?.value || '').trim();
+        const namePart = email.split('@')[0];
+        const formattedName = customName || (namePart.charAt(0).toUpperCase() + namePart.slice(1));
+        const newUser = {
+            email,
+            password,
+            name: formattedName,
+            createdAt: Date.now()
+        };
+        users.push(newUser);
+        VaultStorage.setJSON(STORAGE_KEYS.USERS, users);
+        loginSuccess(newUser, remember);
+    }
+}
+
+function handleLogout() {
+    // Usuwamy tylko aktywną sesję auto-logowania, ale ZAPISANE DANE LOGOWANIA pozostają bezpiecznie zachowane!
+    VaultStorage.remove(STORAGE_KEYS.SESSION);
+    state.currentUser = null;
+    state.userData = null;
+    state.authMode = 'login';
+    state.showAuthPassword = false;
+
+    const savedCount = getSavedCredentialsList().length;
+    showToast(
+        savedCount > 0 
+            ? 'Wylogowano. Twoje dane logowania pozostały zapisane.' 
+            : 'Wylogowano z konta.',
+        'info'
+    );
+    navigate('auth');
+}
+
+/**
+ * ============================================================================
+ * ZARZĄDZANIE TALIAMI I FISZKAMI (CRUD)
+ * ============================================================================
+ */
+function openNewDeckModal(editDeck = null) {
+    const modalRoot = document.getElementById('modal-root');
+    modalRoot.classList.remove('hidden');
+
+    const langOptions = Object.values(LANGUAGES).map(l => 
+        `<option value="${l.code}">${l.flag} ${l.name}</option>`
+    ).join('');
+
+    modalRoot.innerHTML = `
+        <div class="bg-white w-full sm:max-w-[390px] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-view">
+            <div class="flex items-center justify-between mb-5">
+                <h3 class="font-display font-bold text-lg text-slate-900">${editDeck ? 'Edytuj talię' : 'Nowa talia fiszek'}</h3>
+                <button onclick="closeModal()" class="p-2 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <form id="deck-form" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1.5">Nazwa talii</label>
+                    <input type="text" id="deck-name-input" required placeholder="np. Biznesowy Angielski, Wakacje..." value="${editDeck ? editDeck.name : ''}"
+                        class="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500 focus:bg-white transition-all">
+                </div>
+                ${!editDeck ? `
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Język ojczysty</label>
+                        <select id="deck-source-lang" class="w-full px-3 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500">
+                            ${langOptions}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Język nauki</label>
+                        <select id="deck-target-lang" class="w-full px-3 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500">
+                            ${Object.values(LANGUAGES).map(l => `<option value="${l.code}" ${l.code === 'en' ? 'selected' : ''}>${l.flag} ${l.name}</option>`).join('')}
+                        </select>
+                    </div>
+                </div>
+                ` : ''}
+                <div class="pt-2 flex gap-2.5">
+                    <button type="button" onclick="closeModal()" class="flex-1 py-3.5 rounded-2xl font-semibold text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors">Anuluj</button>
+                    <button type="submit" class="flex-1 py-3.5 rounded-2xl font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-500/25 transition-all">
+                        ${editDeck ? 'Zapisz zmiany' : 'Utwórz talię'}
+                    </button>
+                </div>
+            </form>
+        </div>
+    `;
+
+    document.getElementById('deck-form').onsubmit = (e) => {
+        e.preventDefault();
+        const name = document.getElementById('deck-name-input').value.trim();
+        if (!name) return;
+
+        if (editDeck) {
+            editDeck.name = name;
+            showToast('Zmieniono nazwę talii.', 'success');
+        } else {
+            const sourceLang = document.getElementById('deck-source-lang').value;
+            const targetLang = document.getElementById('deck-target-lang').value;
+            if (sourceLang === targetLang) {
+                showToast('Wybierz dwa różne języki.', 'warning');
+                return;
+            }
+            const colors = ['indigo', 'emerald', 'amber', 'violet'];
+            state.userData.decks.unshift({
+                id: 'deck-' + Date.now(),
+                name,
+                sourceLang,
+                targetLang,
+                color: colors[state.userData.decks.length % colors.length],
+                cards: []
+            });
+            showToast(`Utworzono talię "${name}"!`, 'success');
+        }
+        saveUserData();
+        closeModal();
+        render();
+    };
+}
+
+function confirmDeleteDeck(deckId) {
+    const deck = state.userData.decks.find(d => d.id === deckId);
+    if (!deck) return;
+
+    const modalRoot = document.getElementById('modal-root');
+    modalRoot.classList.remove('hidden');
+    modalRoot.innerHTML = `
+        <div class="bg-white w-full sm:max-w-[380px] rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-view">
+            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </div>
+            <h3 class="font-display font-bold text-lg text-slate-900 mb-1">Usunąć talię "${deck.name}"?</h3>
+            <p class="text-sm text-slate-500 mb-6">Spowoduje to trwałe usunięcie wszystkich ${deck.cards.length} fiszek w tej kategorii.</p>
+            <div class="flex gap-2.5">
+                <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl font-semibold text-sm text-slate-600 bg-slate-100">Anuluj</button>
+                <button onclick="deleteDeck('${deckId}')" class="flex-1 py-3 rounded-2xl font-semibold text-sm text-white bg-rose-600 hover:bg-rose-700">Usuń talię</button>
+            </div>
+        </div>
+    `;
+}
+
+function deleteDeck(deckId) {
+    state.userData.decks = state.userData.decks.filter(d => d.id !== deckId);
+    saveUserData();
+    closeModal();
+    showToast('Talia została usunięta.', 'info');
+    if (state.view === 'deck-detail') navigate('dashboard');
+    else render();
+}
+
+function closeModal() {
+    const modalRoot = document.getElementById('modal-root');
+    modalRoot.classList.add('hidden');
+    modalRoot.innerHTML = '';
+}
+
+/**
+ * ============================================================================
+ * TRYB NAUKI (SPACED REPETITION ENGINE)
+ * ============================================================================
+ */
+function startStudySession(deckId) {
+    const deck = state.userData.decks.find(d => d.id === deckId);
+    if (!deck || deck.cards.length === 0) {
+        showToast('Dodaj najpierw fiszki do tej talii!', 'warning');
+        navigate('creator', { creatorDeckId: deckId });
+        return;
+    }
+
+    const queue = buildStudyQueue(deck);
+    const initialStats = getDeckStats(deck);
+
+    state.studySession = {
+        deckId: deck.id,
+        queue,
+        currentIndex: 0,
+        isFlipped: false,
+        hintShown: false,
+        reviewedCount: 0,
+        masteredInSession: 0,
+        initialProgress: initialStats.progress,
+        completed: false
+    };
+
+    navigate('study');
+}
+
+function flipStudyCard() {
+    if (state.studySession.completed) return;
+    state.studySession.isFlipped = !state.studySession.isFlipped;
+    render();
+}
+
+function revealStudyHint(e) {
+    e.stopPropagation();
+    state.studySession.hintShown = true;
+    render();
+}
+
+function rateFlashcard(rating) {
+    const session = state.studySession;
+    const deck = state.userData.decks.find(d => d.id === session.deckId);
+    const currentQueueCard = session.queue[session.currentIndex];
+    const realCard = deck.cards.find(c => c.id === currentQueueCard.id);
+
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    if (realCard) {
+        if (rating === 'again') {
+            realCard.mastery = Math.max(10, (realCard.mastery || 0) - 25);
+            realCard.interval = 0;
+            realCard.lapses = (realCard.lapses || 0) + 1;
+            realCard.dueDate = now;
+            const reinsertPos = Math.min(session.queue.length, session.currentIndex + 3);
+            session.queue.splice(reinsertPos, 0, { ...realCard });
+        } else if (rating === 'hard') {
+            realCard.mastery = Math.min(100, Math.max(30, (realCard.mastery || 0) + 15));
+            realCard.interval = 0.5;
+            realCard.dueDate = now + 12 * 3600 * 1000;
+            session.reviewedCount++;
+        } else if (rating === 'good') {
+            realCard.mastery = Math.min(100, Math.max(65, (realCard.mastery || 0) + 35));
+            realCard.interval = Math.max(3, (realCard.interval || 1) * 2);
+            realCard.dueDate = now + realCard.interval * dayMs;
+            session.reviewedCount++;
+            if (realCard.mastery >= 80) session.masteredInSession++;
+        } else if (rating === 'easy') {
+            realCard.mastery = 100;
+            realCard.interval = Math.max(10, (realCard.interval || 3) * 2.5);
+            realCard.dueDate = now + realCard.interval * dayMs;
+            session.reviewedCount++;
+            session.masteredInSession++;
+        }
+        saveUserData();
+    }
+
+    if (session.currentIndex + 1 < session.queue.length) {
+        session.currentIndex++;
+        session.isFlipped = false;
+        session.hintShown = false;
+    } else {
+        session.completed = true;
+    }
+    render();
+}
+
+/**
+ * ============================================================================
+ * WIDOKI APLIKACJI (RENDERING ENGINE)
+ * ============================================================================
+ */
+function render() {
+    const main = document.getElementById('main-content');
+    const bottomNav = document.getElementById('bottom-nav');
+
+    if (state.isBooting) {
+        main.innerHTML = `
+            <div class="flex-1 flex flex-col items-center justify-center p-6 bg-white">
+                <div class="w-14 h-14 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg mb-4 animate-pulse">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                    </svg>
+                </div>
+                <p class="font-display font-bold text-base text-slate-800">Wczytywanie konta...</p>
+                <p class="text-xs text-slate-400 mt-1">Sprawdzanie zapisanych danych logowania</p>
+            </div>
+        `;
+        return;
+    }
+
+    const showNavViews = ['dashboard', 'creator', 'profile', 'deck-detail'];
+    if (state.currentUser && showNavViews.includes(state.view)) {
+        bottomNav.classList.remove('hidden');
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+            const target = btn.getAttribute('data-nav');
+            if (target === state.view || (state.view === 'deck-detail' && target === 'dashboard')) {
+                btn.classList.remove('text-slate-400');
+                btn.classList.add('text-indigo-600');
+            } else if (target !== 'creator') {
+                btn.classList.add('text-slate-400');
+                btn.classList.remove('text-indigo-600');
+            }
+        });
+    } else {
+        bottomNav.classList.add('hidden');
+    }
+
+    switch (state.view) {
+        case 'auth':
+            main.innerHTML = renderAuthView();
+            attachAuthEvents();
+            break;
+        case 'forgot':
+            main.innerHTML = renderForgotView();
+            attachForgotEvents();
+            break;
+        case 'reset':
+            main.innerHTML = renderResetView();
+            attachResetEvents();
+            break;
+        case 'dashboard':
+            main.innerHTML = renderDashboardView();
+            break;
+        case 'creator':
+            main.innerHTML = renderCreatorView();
+            attachCreatorEvents();
+            break;
+        case 'study':
+            main.innerHTML = renderStudyView();
+            break;
+        case 'deck-detail':
+            main.innerHTML = renderDeckDetailView();
+            break;
+        case 'profile':
+            main.innerHTML = renderProfileView();
+            break;
+    }
+}
+
+/* --- 1. WIDOK LOGOWANIA / REJESTRACJI Z ZAPISANYMI KONTAMI --- */
+function renderAuthView() {
+    const isLogin = state.authMode === 'login';
+    const savedAccounts = getSavedCredentialsList();
+    const latestSaved = savedAccounts[0] || null;
+
+    // Automatyczne uzupełnienie pól formularza przy logowaniu, jeśli istnieje zapisane konto
+    const prefillEmail = isLogin && latestSaved ? latestSaved.email : '';
+    const prefillPassword = isLogin && latestSaved ? latestSaved.password : '';
+
+    return `
+        <div class="flex-1 flex flex-col justify-between p-5 bg-gradient-to-b from-indigo-50/80 via-white to-white animate-view">
+            <div class="pt-3">
+                <!-- Logo aplikacji -->
+                <div class="flex items-center justify-between mb-5">
+                    <div class="flex items-center gap-3">
+                        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <h1 class="font-display font-extrabold text-lg tracking-tight text-slate-900">Smart Flashcards</h1>
+                            <p class="text-[11px] font-medium text-indigo-600">AI + Spaced Repetition</p>
+                        </div>
+                    </div>
+
+                    ${savedAccounts.length > 0 ? `
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            Dane zapisane
+                        </span>
+                    ` : ''}
+                </div>
+
+                <!-- Karta "Zapisane konta" (logowanie 1 kliknięciem po wylogowaniu) -->
+                ${isLogin && savedAccounts.length > 0 ? `
+                    <div class="mb-5 p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-[11px] font-bold text-indigo-900 uppercase tracking-wider flex items-center gap-1">
+                                <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                                Zapisane konta (${savedAccounts.length})
+                            </span>
+                            <button type="button" onclick="clearAllSavedCredentials()" class="text-[10px] font-semibold text-slate-500 hover:text-rose-600">
+                                Usuń zapisane dane
+                            </button>
+                        </div>
+                        <div class="space-y-2">
+                            ${savedAccounts.map(acc => `
+                                <div class="flex items-center gap-2 bg-white p-2 rounded-xl border border-indigo-100/80 shadow-2xs">
+                                    <button type="button" onclick="loginWithSavedAccount('${acc.email.replace(/'/g, "\\'")}')"
+                                        class="flex-1 flex items-center gap-2.5 text-left min-w-0 py-0.5 px-1 rounded-lg hover:bg-indigo-50/50 transition-colors">
+                                        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
+                                            ${(acc.name || acc.email).charAt(0).toUpperCase()}
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <p class="text-xs font-bold text-slate-900 truncate">Zaloguj jako ${acc.email}</p>
+                                            <p class="text-[10px] text-emerald-600 font-semibold">1 kliknięcie • Hasło zapamiętane</p>
+                                        </div>
+                                    </button>
+                                    <button type="button" onclick="removeSavedCredential('${acc.email.replace(/'/g, "\\'")}')" title="Usuń to konto z zapisanych"
+                                        class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                                    </button>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                ` : ''}
+
+                <!-- Przełącznik Logowanie / Rejestracja -->
+                <div class="grid grid-cols-2 p-1 bg-slate-100 rounded-2xl mb-4">
+                    <button type="button" onclick="state.authMode='login'; render();"
+                        class="py-2.5 text-xs font-bold rounded-xl transition-all ${isLogin ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500'}">
+                        Logowanie
+                    </button>
+                    <button type="button" onclick="state.authMode='register'; render();"
+                        class="py-2.5 text-xs font-bold rounded-xl transition-all ${!isLogin ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500'}">
+                        Rejestracja
+                    </button>
+                </div>
+
+                <!-- Formularz z pełnym wsparciem menedżera haseł przeglądarki -->
+                <form id="auth-form" method="post" action="#login" onsubmit="event.preventDefault();" class="space-y-3">
+                    ${!isLogin ? `
+                        <div>
+                            <label for="register-name" class="block text-xs font-semibold text-slate-700 mb-1">Twoje imię (opcjonalnie)</label>
+                            <input type="text" id="register-name" name="name" autocomplete="name" placeholder="np. Kasia"
+                                class="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500 focus:bg-white transition-all">
+                        </div>
+                    ` : ''}
+
+                    <div>
+                        <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1">Adres e-mail</label>
+                        <input type="email" id="login-email" name="email" required
+                            autocomplete="${isLogin ? 'username email' : 'email'}"
+                            value="${prefillEmail}"
+                            placeholder="twoj@email.pl"
+                            class="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500 focus:bg-white transition-all">
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="login-password" class="block text-xs font-semibold text-slate-700">Hasło</label>
+                            ${isLogin ? `<button type="button" onclick="navigate('forgot')" class="text-xs font-semibold text-indigo-600 hover:underline">Nie pamiętam hasła</button>` : ''}
+                        </div>
+                        <div class="relative">
+                            <input type="${state.showAuthPassword ? 'text' : 'password'}" id="login-password" name="password" required
+                                autocomplete="${isLogin ? 'current-password' : 'new-password'}"
+                                value="${prefillPassword}"
+                                placeholder="Minimum 4 znaki"
+                                class="w-full pl-4 pr-12 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500 focus:bg-white transition-all">
+                            <button type="button" onclick="toggleAuthPasswordVisibility()" title="Pokaż / ukryj hasło"
+                                class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700">
+                                ${state.showAuthPassword ? `
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
+                                ` : `
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                                `}
+                            </button>
+                        </div>
+                    </div>
+
+                    <label class="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                        <input type="checkbox" id="auth-remember" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300">
+                        <span class="text-xs font-semibold text-slate-700">Zapamiętaj dane logowania</span>
+                    </label>
+
+                    <button type="submit" class="w-full py-3.5 mt-1 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 transition-all">
+                        ${isLogin ? 'Zaloguj się' : 'Zarejestruj się i zapisz dane'}
+                    </button>
+                </form>
+            </div>
+
+            <!-- Szybkie wejście Demo -->
+            <div class="pt-3 mt-3 border-t border-slate-100">
+                <button type="button" onclick="handleDemoLogin()"
+                    class="w-full py-3 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 text-emerald-800 font-semibold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.99]">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    Szybkie wejście (Konto Demo z gotowymi taliami)
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function toggleAuthPasswordVisibility() {
+    const emailVal = document.getElementById('login-email')?.value || '';
+    const passVal = document.getElementById('login-password')?.value || '';
+    state.showAuthPassword = !state.showAuthPassword;
+    render();
+    const newEmailEl = document.getElementById('login-email');
+    const newPassEl = document.getElementById('login-password');
+    if (newEmailEl) newEmailEl.value = emailVal;
+    if (newPassEl) newPassEl.value = passVal;
+}
+
+function attachAuthEvents() {
+    const form = document.getElementById('auth-form');
+    if (form) {
+        form.onsubmit = handleAuthSubmit;
+    }
+}
+
+/* --- WIDOK ODZYSKIWANIA HASŁA --- */
+function renderForgotView() {
+    return `
+        <div class="flex-1 flex flex-col p-6 bg-white animate-view">
+            <button onclick="navigate('auth')" class="w-10 h-10 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-600 mb-6">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+
+            <div class="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+            </div>
+
+            <h2 class="font-display font-bold text-2xl text-slate-900 mb-2">Odzyskiwanie dostępu</h2>
+            <p class="text-sm text-slate-500 mb-6">Podaj adres e-mail powiązany z Twoim kontem. Wyślemy Ci jednorazowy link do ustawienia nowego hasła.</p>
+
+            <form id="forgot-form" onsubmit="event.preventDefault();" class="space-y-4">
+                <div>
+                    <label for="forgot-email" class="block text-xs font-semibold text-slate-700 mb-1.5">Twój adres e-mail</label>
+                    <input type="email" id="forgot-email" name="email" autocomplete="email" required placeholder="np. demo@smartflashcards.pl"
+                        class="w-full px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+                <button type="submit" class="w-full py-3.5 rounded-2xl bg-indigo-600 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25">
+                    Wyślij link resetujący
+                </button>
+            </form>
+
+            <div id="forgot-sent-box" class="hidden mt-6 p-5 rounded-3xl bg-emerald-50 border border-emerald-200 animate-view">
+                <div class="flex items-center gap-2.5 text-emerald-800 font-bold text-sm mb-1.5">
+                    <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                    Wiadomość wysłana!
+                </div>
+                <p class="text-xs text-emerald-700 leading-relaxed mb-4">
+                    Wysłaliśmy bezpieczny link resetujący na adres <strong id="sent-email-label"></strong>. Kliknij przycisk poniżej, aby otworzyć formularz zmiany hasła.
+                </p>
+                <button onclick="navigate('reset')" class="w-full py-3 rounded-2xl bg-emerald-600 text-white font-semibold text-xs shadow-sm">
+                    Otwórz link z wiadomości e-mail →
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function attachForgotEvents() {
+    document.getElementById('forgot-form').onsubmit = (e) => {
+        e.preventDefault();
+        const email = document.getElementById('forgot-email').value.trim().toLowerCase();
+        const users = VaultStorage.getJSON(STORAGE_KEYS.USERS, []);
+        const exists = users.find(u => u.email.toLowerCase() === email);
+        if (!exists) {
+            showToast('Nie znaleziono konta o tym adresie e-mail.', 'error');
+            return;
+        }
+        state.resetEmail = email;
+        document.getElementById('sent-email-label').textContent = email;
+        document.getElementById('forgot-sent-box').classList.remove('hidden');
+        showToast('Link resetujący został wygenerowany.', 'success');
+    };
+}
+
+function renderResetView() {
+    return `
+        <div class="flex-1 flex flex-col p-6 bg-white animate-view">
+            <h2 class="font-display font-bold text-2xl text-slate-900 mt-4 mb-2">Ustaw nowe hasło</h2>
+            <p class="text-sm text-slate-500 mb-6">Wprowadź nowe hasło dla konta <strong>${state.resetEmail}</strong>.</p>
+
+            <form id="reset-form" onsubmit="event.preventDefault();" class="space-y-4">
+                <input type="text" name="email" autocomplete="username" value="${state.resetEmail}" class="hidden">
+                <div>
+                    <label for="new-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Nowe hasło</label>
+                    <input type="password" id="new-password" name="password" autocomplete="new-password" required minlength="4" placeholder="Minimum 4 znaki"
+                        class="w-full px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+                <button type="submit" class="w-full py-3.5 rounded-2xl bg-indigo-600 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25">
+                    Zapisz hasło i zaloguj
+                </button>
+            </form>
+        </div>
+    `;
+}
+
+function attachResetEvents() {
+    document.getElementById('reset-form').onsubmit = (e) => {
+        e.preventDefault();
+        const newPass = document.getElementById('new-password').value;
+        const users = VaultStorage.getJSON(STORAGE_KEYS.USERS, []);
+        const user = users.find(u => u.email.toLowerCase() === state.resetEmail.toLowerCase());
+        if (user) {
+            user.password = newPass;
+            VaultStorage.setJSON(STORAGE_KEYS.USERS, users);
+            saveCredentialsToVault(user);
+            showToast('Hasło zostało zmienione i zaktualizowane w zapisanych danych!', 'success');
+            loginSuccess(user, true);
+        }
+    };
+}
+
+/* --- 2. PULPIT GŁÓWNY (DASHBOARD) --- */
+function renderDashboardView() {
+    const totalDue = getTotalDueCount();
+    const decks = state.userData.decks;
+
+    const deckCardsHtml = decks.map(deck => {
+        const stats = getDeckStats(deck);
+        const srcLang = LANGUAGES[deck.sourceLang] || LANGUAGES.pl;
+        const tgtLang = LANGUAGES[deck.targetLang] || LANGUAGES.en;
+
+        return `
+            <div class="bg-white rounded-[22px] p-5 shadow-card border border-slate-100 transition-all">
+                <div class="flex items-start justify-between gap-2 mb-3">
+                    <div>
+                        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600 mb-2">
+                            <span>${srcLang.flag} ${srcLang.name}</span>
+                            <span class="text-slate-400">→</span>
+                            <span>${tgtLang.flag} ${tgtLang.name}</span>
+                        </div>
+                        <h3 onclick="navigate('deck-detail', { deckId: '${deck.id}', resetSearch: true })" class="font-display font-bold text-lg text-slate-900 leading-tight cursor-pointer hover:text-indigo-600">
+                            ${deck.name}
+                        </h3>
+                    </div>
+
+                    <div class="flex items-center gap-1">
+                        <button onclick="navigate('deck-detail', { deckId: '${deck.id}', resetSearch: true })" title="Przeglądaj fiszki"
+                            class="p-2 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+                        </button>
+                        <button onclick="openNewDeckModal(state.userData.decks.find(d => d.id === '${deck.id}'))" title="Zmień nazwę"
+                            class="p-2 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                        </button>
+                        <button onclick="confirmDeleteDeck('${deck.id}')" title="Usuń talię"
+                            class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <div class="flex items-center justify-between text-xs mb-1.5">
+                        <span class="font-medium text-slate-500">Opanowano <strong class="text-slate-800">${stats.progress}%</strong> słówek</span>
+                        <span class="text-slate-400 font-medium">${stats.total} fiszek</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-500 ${stats.progress >= 75 ? 'bg-emerald-500' : 'bg-indigo-600'}" style="width: ${stats.progress}%"></div>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 pt-1">
+                    ${stats.dueCount > 0 ? `
+                        <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-800 text-xs font-semibold">
+                            <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                            Do powtórki: ${stats.dueCount}
+                        </div>
+                    ` : `
+                        <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            Na bieżąco!
+                        </div>
+                    `}
+
+                    <button onclick="startStudySession('${deck.id}')"
+                        class="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-semibold text-xs shadow-md shadow-indigo-500/20 flex items-center gap-1.5 transition-all">
+                        <span>Ucz się</span>
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    return `
+        <div class="p-5 pb-8 space-y-5 animate-view">
+            <header class="flex items-center justify-between pt-1">
+                <div>
+                    <p class="text-xs font-medium text-slate-400">Centrum nauki</p>
+                    <h1 class="font-display font-extrabold text-xl text-slate-900">Cześć, ${state.currentUser.name}! 👋</h1>
+                </div>
+                <div class="flex items-center gap-2 bg-white px-3.5 py-2 rounded-2xl shadow-xs border border-slate-100">
+                    <span class="text-base">🔥</span>
+                    <div>
+                        <p class="text-xs font-extrabold text-slate-900 leading-none">${state.userData.streak} dni</p>
+                        <p class="text-[10px] font-medium text-slate-400">Seria</p>
+                    </div>
+                </div>
+            </header>
+
+            <div class="rounded-[24px] p-5 bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-700 text-white shadow-soft relative overflow-hidden">
+                <div class="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10"></div>
+                <div class="relative z-10">
+                    <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-semibold mb-2.5">
+                        <span>⚡ Inteligentny algorytm powtórek</span>
+                    </div>
+                    <h2 class="font-display font-bold text-lg leading-snug mb-1">
+                        ${totalDue > 0 ? `Masz ${totalDue} ${totalDue === 1 ? 'słówko' : (totalDue < 5 ? 'słówka' : 'słówek')} do powtórki dzisiaj` : 'Wszystkie powtórki na dziś ukończone!'}
+                    </h2>
+                    <p class="text-xs text-indigo-100 mb-4">
+                        ${totalDue > 0 ? 'System ustawił na pierwszym miejscu słówka wymagające utrwalenia.' : 'Świetna robota! Możesz dodać nowe fiszki w 1-Click Creator.'}
+                    </p>
+                    <button onclick="navigate('creator')" class="px-4 py-2.5 rounded-xl bg-white text-indigo-700 font-bold text-xs shadow-sm active:scale-95 transition-transform inline-flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                        Dodaj fiszkę w 1-Click
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+                <h2 class="font-display font-bold text-base text-slate-900">Twoje talie (${decks.length})</h2>
+                <button onclick="openNewDeckModal()" class="text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-3.5 py-2 rounded-xl transition-colors flex items-center gap-1">
+                    <span>+ Nowa talia</span>
+                </button>
+            </div>
+
+            <div class="space-y-3.5">
+                ${decks.length > 0 ? deckCardsHtml : `
+                    <div class="bg-white rounded-3xl p-8 text-center border border-dashed border-slate-200">
+                        <p class="text-sm font-semibold text-slate-700 mb-1">Brak utworzonych talii</p>
+                        <p class="text-xs text-slate-400 mb-4">Stwórz pierwszą kategorię tematyczną, aby rozpocząć naukę.</p>
+                        <button onclick="openNewDeckModal()" class="px-5 py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-semibold">+ Utwórz talię</button>
+                    </div>
+                `}
+            </div>
+        </div>
+    `;
+}
+
+/* --- 3. SZYBKIE ZARZĄDZANIE FISZKAMI: "1-CLICK CREATOR" --- */
+function renderCreatorView() {
+    const decks = state.userData.decks;
+    if (decks.length === 0) {
+        return `
+            <div class="p-6 flex-1 flex flex-col items-center justify-center text-center animate-view">
+                <p class="font-display font-bold text-lg text-slate-900 mb-2">Najpierw utwórz talię</p>
+                <p class="text-xs text-slate-500 mb-5">Aby dodać fiszki, potrzebujesz co najmniej jednej kategorii tematycznej.</p>
+                <button onclick="openNewDeckModal()" class="px-6 py-3 rounded-2xl bg-indigo-600 text-white font-semibold text-sm">+ Utwórz pierwszą talię</button>
+            </div>
+        `;
+    }
+
+    const activeDeckId = state.creatorDeckId && decks.some(d => d.id === state.creatorDeckId) 
+        ? state.creatorDeckId 
+        : decks[0].id;
+    const activeDeck = decks.find(d => d.id === activeDeckId);
+    const editingCard = state.editingCardId 
+        ? activeDeck.cards.find(c => c.id === state.editingCardId) 
+        : null;
+
+    const srcLang = LANGUAGES[activeDeck.sourceLang] || LANGUAGES.pl;
+    const tgtLang = LANGUAGES[activeDeck.targetLang] || LANGUAGES.en;
+
+    return `
+        <div class="p-5 pb-8 space-y-4 animate-view">
+            <div class="flex items-center justify-between pt-1">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-600 uppercase tracking-wider mb-0.5">
+                        <span>✨ 1-Click Creator AI</span>
+                    </div>
+                    <h1 class="font-display font-extrabold text-xl text-slate-900">
+                        ${editingCard ? 'Edytuj fiszkę' : 'Dodaj nową fiszkę'}
+                    </h1>
+                </div>
+                ${editingCard ? `
+                    <button onclick="navigate('deck-detail', { deckId: '${activeDeck.id}' })" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-600">Anuluj</button>
+                ` : ''}
+            </div>
+
+            <div class="bg-white p-4 rounded-[20px] shadow-card border border-slate-100">
+                <label class="block text-xs font-semibold text-slate-500 mb-1.5">Wybierz talię docelową</label>
+                <select id="creator-deck-select" ${editingCard ? 'disabled' : ''}
+                    class="w-full px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 focus:outline-none focus:border-indigo-500">
+                    ${decks.map(d => {
+                        const s = LANGUAGES[d.sourceLang];
+                        const t = LANGUAGES[d.targetLang];
+                        return `<option value="${d.id}" ${d.id === activeDeck.id ? 'selected' : ''}>${d.name} (${s.flag} → ${t.flag})</option>`;
+                    }).join('')}
+                </select>
+            </div>
+
+            <form id="creator-form" onsubmit="event.preventDefault();" class="space-y-3.5">
+                <div class="bg-white p-4 rounded-[20px] shadow-card border border-slate-100">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                            <span>${srcLang.flag} Słowo lub zwrot (${srcLang.name})</span>
+                        </label>
+                        <span id="ai-status-badge" class="text-[11px] font-semibold text-indigo-600 flex items-center gap-1 opacity-0 transition-opacity">
+                            <svg class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                            Tłumaczę i tworzę kontekst...
+                        </span>
+                    </div>
+                    <input type="text" id="card-source-input" required autocomplete="off"
+                        value="${editingCard ? editingCard.source : ''}"
+                        placeholder="Wpisz np. jabłko, dworzec, rachunek..."
+                        class="w-full px-4 py-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200/80 text-base font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all">
+                    <p class="text-[11px] text-slate-400 mt-1.5">Przestań pisać na ułamek sekundy — reszta wypełni się automatycznie.</p>
+                </div>
+
+                <div class="bg-white p-4 rounded-[20px] shadow-card border border-slate-100 space-y-3">
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="text-xs font-bold text-slate-700">${tgtLang.flag} Tłumaczenie (${tgtLang.name})</label>
+                            <button type="button" onclick="speakText(document.getElementById('card-target-input').value, '${tgtLang.code}', this)"
+                                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 text-[11px] font-semibold flex items-center gap-1 transition-colors">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+                                Odsłuchaj
+                            </button>
+                        </div>
+                        <input type="text" id="card-target-input" required
+                            value="${editingCard ? editingCard.target : ''}"
+                            placeholder="Automatyczne tłumaczenie..."
+                            class="w-full px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-indigo-950 focus:outline-none focus:border-indigo-500 focus:bg-white">
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="text-xs font-bold text-slate-700">💬 Przykładowe zdanie w kontekście</label>
+                            <button type="button" onclick="speakText(document.getElementById('card-example-input').value, '${tgtLang.code}', this)"
+                                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 text-[11px] font-semibold flex items-center gap-1 transition-colors">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+                                Zdanie
+                            </button>
+                        </div>
+                        <textarea id="card-example-input" rows="2" placeholder="Przykładowe użycie w zdaniu..."
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-indigo-500 focus:bg-white">${editingCard ? editingCard.example : ''}</textarea>
+                    </div>
+                </div>
+
+                <div class="bg-amber-50/70 p-4 rounded-[20px] border border-amber-200/80">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                            <span>🛟 Twoje skojarzenie (Mnemotechnika)</span>
+                        </label>
+                        <button type="button" id="btn-ai-mnemonic" class="text-[11px] font-bold text-amber-700 hover:text-amber-900 bg-amber-100/80 px-2.5 py-1 rounded-lg">
+                            ✨ Podpowiedz AI
+                        </button>
+                    </div>
+                    <textarea id="card-mnemonic-input" rows="2"
+                        placeholder="Wpisz własne zabawne lub absurdalne skojarzenie (koło ratunkowe podczas nauki)..."
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-white/90 border border-amber-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-amber-500">${editingCard ? editingCard.mnemonic : ''}</textarea>
+                </div>
+
+                <button type="submit" class="w-full py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all">
+                    ${editingCard ? 'Zapisz zmiany w fiszce' : 'Zapisz fiszkę w talii'}
+                </button>
+            </form>
+        </div>
+    `;
+}
+
+function attachCreatorEvents() {
+    const deckSelect = document.getElementById('creator-deck-select');
+    const sourceInput = document.getElementById('card-source-input');
+    const targetInput = document.getElementById('card-target-input');
+    const exampleInput = document.getElementById('card-example-input');
+    const mnemonicInput = document.getElementById('card-mnemonic-input');
+    const statusBadge = document.getElementById('ai-status-badge');
+    const aiMnemonicBtn = document.getElementById('btn-ai-mnemonic');
+
+    if (!sourceInput) return;
+
+    let debounceTimer = null;
+    let lastTranslatedWord = '';
+
+    deckSelect.onchange = () => {
+        state.creatorDeckId = deckSelect.value;
+        lastTranslatedWord = '';
+        render();
+    };
+
+    async function triggerAutoTranslate(force = false) {
+        const word = sourceInput.value.trim();
+        if (!word || word.length < 2) return;
+        if (!force && word.toLowerCase() === lastTranslatedWord.toLowerCase()) return;
+
+        lastTranslatedWord = word;
+        const deck = state.userData.decks.find(d => d.id === deckSelect.value);
+        if (!deck) return;
+
+        statusBadge.classList.remove('opacity-0');
+        const aiResult = await generateFlashcardAI(word, deck.sourceLang, deck.targetLang);
+        statusBadge.classList.add('opacity-0');
+
+        if (aiResult && sourceInput.value.trim().toLowerCase() === word.toLowerCase()) {
+            targetInput.value = aiResult.translation || '';
+            exampleInput.value = aiResult.example || '';
+            if (!mnemonicInput.value.trim() || force) {
+                mnemonicInput.value = aiResult.mnemonic || '';
+            }
+        }
+    }
+
+    sourceInput.addEventListener('input', () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => triggerAutoTranslate(false), 600);
+    });
+
+    aiMnemonicBtn.onclick = () => {
+        if (!sourceInput.value.trim()) {
+            showToast('Wpisz najpierw słowo powyżej.', 'warning');
+            return;
+        }
+        triggerAutoTranslate(true);
+    };
+
+    document.getElementById('creator-form').onsubmit = (e) => {
+        e.preventDefault();
+        const deck = state.userData.decks.find(d => d.id === deckSelect.value);
+        const source = sourceInput.value.trim();
+        const target = targetInput.value.trim();
+        const example = exampleInput.value.trim();
+        const mnemonic = mnemonicInput.value.trim();
+
+        if (!source || !target) {
+            showToast('Uzupełnij słowo oraz jego tłumaczenie.', 'warning');
+            return;
+        }
+
+        if (state.editingCardId) {
+            const card = deck.cards.find(c => c.id === state.editingCardId);
+            if (card) {
+                card.source = source;
+                card.target = target;
+                card.example = example;
+                card.mnemonic = mnemonic;
+            }
+            saveUserData();
+            showToast('Zaktualizowano fiszkę!', 'success');
+            navigate('deck-detail', { deckId: deck.id });
+        } else {
+            deck.cards.unshift({
+                id: 'card-' + Date.now(),
+                source,
+                target,
+                example,
+                mnemonic,
+                mastery: 0,
+                interval: 0,
+                dueDate: Date.now(),
+                lapses: 0
+            });
+            saveUserData();
+            showToast(`Dodano "${source}" → "${target}"!`, 'success');
+            sourceInput.value = '';
+            targetInput.value = '';
+            exampleInput.value = '';
+            mnemonicInput.value = '';
+            lastTranslatedWord = '';
+            sourceInput.focus();
+        }
+    };
+}
+
+/* --- 4. TRYB NAUKI Z INTELIGENTNYM ALGORYTMEM POWTÓREK I TTS --- */
+function renderStudyView() {
+    const session = state.studySession;
+    const deck = state.userData.decks.find(d => d.id === session.deckId);
+    if (!deck) return '';
+
+    const srcLang = LANGUAGES[deck.sourceLang] || LANGUAGES.pl;
+    const tgtLang = LANGUAGES[deck.targetLang] || LANGUAGES.en;
+
+    if (session.completed) {
+        const finalStats = getDeckStats(deck);
+        const diff = Math.max(0, finalStats.progress - session.initialProgress);
+
+        return `
+            <div class="flex-1 flex flex-col justify-between p-6 bg-gradient-to-b from-emerald-50/70 via-white to-white animate-view">
+                <div class="pt-8 text-center">
+                    <div class="w-20 h-20 rounded-3xl bg-emerald-500 text-white flex items-center justify-center mx-auto mb-5 shadow-xl shadow-emerald-500/30">
+                        <svg class="w-10 h-10" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    </div>
+                    <h2 class="font-display font-extrabold text-2xl text-slate-900 mb-2">Sesja ukończona!</h2>
+                    <p class="text-sm text-slate-500 mb-6">Świetna robota! Twój harmonogram powtórek w talii <strong>${deck.name}</strong> został zapisany.</p>
+
+                    <div class="bg-white rounded-3xl p-5 shadow-card border border-slate-100 text-left space-y-4">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-500">Postęp talii "${deck.name}"</span>
+                            ${diff > 0 ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">+${diff}%</span>` : ''}
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-sm font-extrabold text-slate-900 mb-1.5">
+                                <span>Opanowano ${finalStats.progress}% słówek</span>
+                                <span class="text-slate-400 font-medium">${finalStats.masteredCount}/${finalStats.total}</span>
+                            </div>
+                            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="h-full bg-emerald-500 rounded-full transition-all duration-700" style="width: ${finalStats.progress}%"></div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                            <div class="p-3 rounded-2xl bg-slate-50">
+                                <p class="text-[11px] font-medium text-slate-400">Powtórzono fiszek</p>
+                                <p class="font-display font-extrabold text-lg text-slate-900">${session.reviewedCount}</p>
+                            </div>
+                            <div class="p-3 rounded-2xl bg-slate-50">
+                                <p class="text-[11px] font-medium text-slate-400">Pozostało na dziś</p>
+                                <p class="font-display font-extrabold text-lg text-indigo-600">${finalStats.dueCount}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-2.5">
+                    <button onclick="navigate('dashboard')" class="w-full py-4 rounded-2xl bg-indigo-600 text-white font-bold text-sm shadow-lg shadow-indigo-500/25">
+                        Wróć do Pulpitu
+                    </button>
+                </div>
+            </div>
+        `;
+    }
+
+    const card = session.queue[session.currentIndex];
+    const progressPercent = Math.round(((session.currentIndex) / session.queue.length) * 100);
+    const hasMnemonic = card.mnemonic && card.mnemonic.trim().length > 0;
+
+    return `
+        <div class="flex-1 flex flex-col justify-between p-5 bg-slate-50 animate-view">
+            <div>
+                <div class="flex items-center justify-between gap-3 mb-3">
+                    <button onclick="navigate('dashboard')" class="p-2.5 rounded-2xl bg-white border border-slate-200/80 text-slate-600 hover:bg-slate-100">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                    <div class="flex-1">
+                        <div class="flex justify-between text-[11px] font-bold text-slate-500 mb-1">
+                            <span>${deck.name}</span>
+                            <span>${session.currentIndex + 1} / ${session.queue.length}</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: ${progressPercent}%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Karta 3D (Awers / Rewers) -->
+            <div class="flex-1 my-3 perspective-1000 flex items-center justify-center">
+                <div onclick="flipStudyCard()" class="flip-card-inner w-full h-full max-h-[460px] cursor-pointer ${session.isFlipped ? 'is-flipped' : ''}">
+                    
+                    <!-- AWERS -->
+                    <div class="flip-card-front bg-white p-6 shadow-soft border border-slate-100 flex flex-col justify-between">
+                        <div class="flex items-center justify-between">
+                            <span class="px-3 py-1 rounded-full bg-slate-100 text-xs font-bold text-slate-600">
+                                ${srcLang.flag} ${srcLang.name}
+                            </span>
+                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${card.mastery >= 70 ? 'bg-emerald-50 text-emerald-700' : (card.mastery > 0 ? 'bg-amber-50 text-amber-700' : 'bg-indigo-50 text-indigo-600')}">
+                                ${card.mastery === 0 ? 'Nowe słówko' : `Opanowano: ${card.mastery}%`}
+                            </span>
+                        </div>
+
+                        <div class="text-center my-auto px-2">
+                            <p class="text-xs font-medium text-slate-400 mb-2">Przetłumacz na ${tgtLang.name}:</p>
+                            <h2 class="font-display font-extrabold text-3xl text-slate-900 leading-tight break-words">
+                                ${card.source}
+                            </h2>
+                        </div>
+
+                        <div class="space-y-3">
+                            ${hasMnemonic ? (
+                                session.hintShown ? `
+                                    <div onclick="event.stopPropagation()" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-left animate-view">
+                                        <p class="text-[11px] font-bold text-amber-800 mb-0.5">🛟 Twoje skojarzenie:</p>
+                                        <p class="text-xs text-amber-950 leading-relaxed">${card.mnemonic}</p>
+                                    </div>
+                                ` : `
+                                    <button type="button" onclick="revealStudyHint(event)"
+                                        class="w-full py-2.5 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200/80 text-amber-800 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors">
+                                        <span>🛟 Koło ratunkowe (Pokaż skojarzenie)</span>
+                                    </button>
+                                `
+                            ) : ''}
+                            <p class="text-center text-[11px] font-medium text-slate-400">Dotknij karty, aby zobaczyć odpowiedź</p>
+                        </div>
+                    </div>
+
+                    <!-- REWERS -->
+                    <div class="flip-card-back bg-white p-6 shadow-soft border-2 border-indigo-100 flex flex-col justify-between overflow-y-auto no-scrollbar">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <span class="px-3 py-1 rounded-full bg-indigo-50 text-xs font-bold text-indigo-700">
+                                ${tgtLang.flag} ${tgtLang.name}
+                            </span>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="event.stopPropagation(); speakText('${card.target.replace(/'/g, "\\'")}', '${tgtLang.code}', this, 0.92)"
+                                    class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-700 text-xs font-bold flex items-center gap-1 border border-transparent transition-all">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+                                    Wymowa
+                                </button>
+                                <button type="button" onclick="event.stopPropagation(); speakText('${card.target.replace(/'/g, "\\'")}', '${tgtLang.code}', this, 0.62)" title="Wolniejsza wymowa"
+                                    class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-600 text-[11px] font-bold border border-transparent transition-all">
+                                    🐢 0.6x
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="text-center my-3">
+                            <p class="text-xs text-slate-400 mb-1">${card.source}</p>
+                            <h2 class="font-display font-extrabold text-2xl sm:text-3xl text-indigo-600 leading-tight break-words">
+                                ${card.target}
+                            </h2>
+                        </div>
+
+                        <div class="space-y-2.5 text-left">
+                            ${card.example ? `
+                                <div onclick="event.stopPropagation()" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                                    <div class="flex items-center justify-between mb-1">
+                                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Kontekst</span>
+                                        <button type="button" onclick="speakText('${card.example.replace(/'/g, "\\'")}', '${tgtLang.code}', this, 0.9)"
+                                            class="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 transition-all">
+                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+                                        </button>
+                                    </div>
+                                    <p class="text-xs font-medium text-slate-700 leading-relaxed italic">"${card.example}"</p>
+                                </div>
+                            ` : ''}
+
+                            ${hasMnemonic ? `
+                                <div onclick="event.stopPropagation()" class="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200/80">
+                                    <span class="block text-[10px] font-bold uppercase tracking-wider text-amber-700 mb-0.5">🛟 Skojarzenie</span>
+                                    <p class="text-xs text-amber-950 leading-relaxed">${card.mnemonic}</p>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pt-1">
+                ${!session.isFlipped ? `
+                    <button onclick="flipStudyCard()" class="w-full py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold text-sm shadow-lg shadow-indigo-500/25 transition-all">
+                        Pokaż odpowiedź
+                    </button>
+                ` : `
+                    <div class="space-y-2 animate-view">
+                        <p class="text-center text-[11px] font-semibold text-slate-500">Jak dobrze pamiętasz to słówko?</p>
+                        <div class="grid grid-cols-4 gap-2">
+                            <button onclick="rateFlashcard('again')" class="py-3 px-1 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                                <span class="text-xs font-extrabold">Nie pamiętam</span>
+                                <span class="text-[10px] opacity-75">Teraz</span>
+                            </button>
+                            <button onclick="rateFlashcard('hard')" class="py-3 px-1 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                                <span class="text-xs font-extrabold">Trudne</span>
+                                <span class="text-[10px] opacity-75">12 godz.</span>
+                            </button>
+                            <button onclick="rateFlashcard('good')" class="py-3 px-1 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                                <span class="text-xs font-extrabold">Dobrze</span>
+                                <span class="text-[10px] opacity-75">3 dni</span>
+                            </button>
+                            <button onclick="rateFlashcard('easy')" class="py-3 px-1 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                                <span class="text-xs font-extrabold">Opanowane</span>
+                                <span class="text-[10px] opacity-75">10+ dni</span>
+                            </button>
+                        </div>
+                    </div>
+                `}
+            </div>
+        </div>
+    `;
+}
+
+/* --- 5. PRZEGLĄD I EDYCJA TALII --- */
+function renderDeckDetailView() {
+    const deck = state.userData.decks.find(d => d.id === state.selectedDeckId);
+    if (!deck) {
+        navigate('dashboard');
+        return '';
+    }
+
+    const stats = getDeckStats(deck);
+    const srcLang = LANGUAGES[deck.sourceLang] || LANGUAGES.pl;
+    const tgtLang = LANGUAGES[deck.targetLang] || LANGUAGES.en;
+
+    const filteredCards = deck.cards.filter(c => {
+        const q = state.searchQuery.toLowerCase();
+        return !q || c.source.toLowerCase().includes(q) || c.target.toLowerCase().includes(q);
+    });
+
+    return `
+        <div class="p-5 pb-8 space-y-4 animate-view">
+            <div class="flex items-center justify-between pt-1">
+                <button onclick="navigate('dashboard')" class="p-2.5 rounded-2xl bg-white border border-slate-200/80 text-slate-600">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <span class="px-3 py-1 rounded-full bg-white border border-slate-200/80 text-xs font-semibold text-slate-600">
+                    ${srcLang.flag} → ${tgtLang.flag}
+                </span>
+                <button onclick="navigate('creator', { creatorDeckId: '${deck.id}' })" class="px-3.5 py-2 rounded-2xl bg-indigo-600 text-white text-xs font-bold shadow-sm">
+                    + Fiszka
+                </button>
+            </div>
+
+            <div class="bg-white p-5 rounded-[22px] shadow-card border border-slate-100">
+                <h1 class="font-display font-extrabold text-xl text-slate-900 mb-1">${deck.name}</h1>
+                <p class="text-xs text-slate-500 mb-3">Opanowano ${stats.progress}% • ${stats.total} fiszek w talii</p>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mb-4">
+                    <div class="h-full bg-indigo-600 rounded-full" style="width: ${stats.progress}%"></div>
+                </div>
+                <button onclick="startStudySession('${deck.id}')" class="w-full py-3 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs transition-colors">
+                    Rozpocznij sesję nauki (${stats.dueCount > 0 ? `${stats.dueCount} do powtórki` : 'Powtórka utrwalająca'})
+                </button>
+            </div>
+
+            <div class="relative">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <input type="text" value="${state.searchQuery}" oninput="state.searchQuery = this.value; render(); document.querySelector('input[type=text]').focus();"
+                    placeholder="Szukaj słówka w talii..."
+                    class="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-slate-200/80 text-xs focus:outline-none focus:border-indigo-500">
+            </div>
+
+            <div class="space-y-2.5">
+                ${filteredCards.map(card => `
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center gap-2 mb-0.5">
+                                    <span class="font-bold text-sm text-slate-900 truncate">${card.source}</span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${card.mastery >= 80 ? 'bg-emerald-50 text-emerald-700' : (card.mastery > 0 ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500')}">
+                                        ${card.mastery}%
+                                    </span>
+                                </div>
+                                <p class="text-sm font-semibold text-indigo-600 mb-1">${card.target}</p>
+                                ${card.example ? `<p class="text-[11px] text-slate-500 italic line-clamp-2">"${card.example}"</p>` : ''}
+                                ${card.mnemonic ? `<p class="text-[11px] text-amber-700 mt-1">🛟 ${card.mnemonic}</p>` : ''}
+                            </div>
+
+                            <div class="flex flex-col gap-1 shrink-0">
+                                <button onclick="speakText('${card.target.replace(/'/g, "\\'")}', '${tgtLang.code}', this)"
+                                    class="p-2 rounded-xl bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 border border-transparent">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+                                </button>
+                                <button onclick="navigate('creator', { creatorDeckId: '${deck.id}', editingCardId: '${card.id}' })"
+                                    class="p-2 rounded-xl bg-slate-50 hover:bg-indigo-50 text-slate-500 hover:text-indigo-600">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                                </button>
+                                <button onclick="deleteCardFromDeck('${deck.id}', '${card.id}')"
+                                    class="p-2 rounded-xl bg-slate-50 hover:bg-rose-50 text-slate-400 hover:text-rose-600">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `).join('')}
+
+                ${filteredCards.length === 0 ? `
+                    <div class="text-center py-8 text-xs text-slate-400">Brak fiszek spełniających kryteria.</div>
+                ` : ''}
+            </div>
+        </div>
+    `;
+}
+
+function deleteCardFromDeck(deckId, cardId) {
+    const deck = state.userData.decks.find(d => d.id === deckId);
+    if (!deck) return;
+    deck.cards = deck.cards.filter(c => c.id !== cardId);
+    saveUserData();
+    showToast('Usunięto fiszkę.', 'info');
+    render();
+}
+
+/* --- 6. ZAKŁADKA KONTO (STATUS ZAPISU DANYCH LOGOWANIA + ZARZĄDZANIE) --- */
+function renderProfileView() {
+    const totalCards = state.userData.decks.reduce((acc, d) => acc + d.cards.length, 0);
+    const totalMastered = state.userData.decks.reduce((acc, d) => acc + getDeckStats(d).masteredCount, 0);
+    const savedAccounts = getSavedCredentialsList();
+    const isCurrentSaved = savedAccounts.some(s => s.email.toLowerCase() === state.currentUser.email.toLowerCase());
+
+    const activeLayersList = [];
+    if (VaultStorage.activeLayers.localStorage) activeLayersList.push('LocalStorage');
+    if (VaultStorage.activeLayers.indexedDB) activeLayersList.push('IndexedDB');
+    if (VaultStorage.activeLayers.windowName) activeLayersList.push('SessionVault');
+    if (VaultStorage.activeLayers.cloud) activeLayersList.push('Chmura');
+
+    return `
+        <div class="p-5 pb-8 space-y-4 animate-view">
+            <h1 class="font-display font-extrabold text-xl text-slate-900 pt-1">Twoje Konto</h1>
+
+            <!-- Karta użytkownika -->
+            <div class="bg-white p-5 rounded-[24px] shadow-card border border-slate-100 flex items-center gap-4">
+                <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-display font-extrabold text-xl flex items-center justify-center shrink-0">
+                    ${state.currentUser.name.charAt(0).toUpperCase()}
+                </div>
+                <div class="min-w-0 flex-1">
+                    <h2 class="font-display font-bold text-lg text-slate-900 truncate">${state.currentUser.name}</h2>
+                    <p class="text-xs text-slate-500 truncate">${state.currentUser.email}</p>
+                    <div class="mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isCurrentSaved ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600'}">
+                        <span class="w-1.5 h-1.5 rounded-full ${isCurrentSaved ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
+                        ${isCurrentSaved ? 'Dane logowania zapisane na urządzeniu' : 'Sesja tymczasowa (niezapisana)'}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Statystyki nauki -->
+            <div class="grid grid-cols-3 gap-2.5">
+                <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 text-center">
+                    <p class="text-lg font-display font-extrabold text-amber-500">🔥 ${state.userData.streak}</p>
+                    <p class="text-[11px] font-medium text-slate-500">Seria dni</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 text-center">
+                    <p class="text-lg font-display font-extrabold text-indigo-600">${totalCards}</p>
+                    <p class="text-[11px] font-medium text-slate-500">Wszystkie fiszki</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 text-center">
+                    <p class="text-lg font-display font-extrabold text-emerald-600">${totalMastered}</p>
+                    <p class="text-[11px] font-medium text-slate-500">Opanowane</p>
+                </div>
+            </div>
+
+            <!-- Zarządzanie zapisanymi danymi logowania -->
+            <div class="bg-white p-4 rounded-[22px] shadow-card border border-slate-100 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                        Zapisane dane logowania
+                    </h3>
+                    <span class="text-[10px] font-semibold text-slate-400">${activeLayersList.join(' + ')}</span>
+                </div>
+
+                ${!isCurrentSaved ? `
+                    <button onclick="saveCredentialsToVault(state.currentUser); VaultStorage.setJSON(STORAGE_KEYS.SESSION, { email: state.currentUser.email, password: state.currentUser.password, name: state.currentUser.name, loggedAt: Date.now() }); showToast('Zapisano dane logowania!', 'success'); render();"
+                        class="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors">
+                        + Zapisz dane tego konta teraz
+                    </button>
+                ` : `
+                    <p class="text-[11px] text-slate-500 leading-relaxed">
+                        Twoje konto (<strong>${state.currentUser.email}</strong>) jest zapamiętane. Po odświeżeniu strony zalogujesz się automatycznie, a po wylogowaniu zalogujesz się 1 kliknięciem.
+                    </p>
+                `}
+
+                ${savedAccounts.length > 0 ? `
+                    <div class="space-y-1.5 pt-1">
+                        ${savedAccounts.map(acc => `
+                            <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                                <div class="min-w-0">
+                                    <p class="font-bold text-slate-800 truncate">${acc.email}</p>
+                                    <p class="text-[10px] text-emerald-600 font-semibold">Hasło zapisane</p>
+                                </div>
+                                <button onclick="removeSavedCredential('${acc.email.replace(/'/g, "\\'")}')" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-50">
+                                    Usuń
+                                </button>
+                            </div>
+                        `).join('')}
+                    </div>
+                ` : ''}
+            </div>
+
+            <!-- Pozostałe opcje konta -->
+            <div class="bg-white rounded-[22px] p-2 shadow-card border border-slate-100 divide-y divide-slate-100">
+                <button onclick="resetDemoProgress()" class="w-full p-3.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-xl flex items-center justify-between">
+                    <span>Przywróć domyślne talie i dane startowe</span>
+                    <span class="text-slate-400">↻</span>
+                </button>
+                <button onclick="handleLogout()" class="w-full p-3.5 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl flex items-center justify-between">
+                    <span>Wyloguj się (zachowaj zapisane dane)</span>
+                    <span>→</span>
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function resetDemoProgress() {
+    state.userData = createDefaultData();
+    saveUserData();
+    showToast('Przywrócono domyślne talie startowe.', 'success');
+    navigate('dashboard');
+}
+
+// Start aplikacji po załadowaniu dokumentu
+window.onload = function() {
+    initStorage();
+};
+</script>
+<!-- === MODUŁ USUWANIA KONTA  === -->
+<style>
+  .sf-delete-account-btn {
+    width: 100%;
+    margin-top: 12px;
+    padding: 13px 16px;
+    border: 1.5px solid #fecaca;
+    border-radius: 14px;
+    background: #fef2f2;
+    color: #dc2626;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: background 0.2s, transform 0.1s;
+  }
+  .sf-delete-account-btn:active {
+    transform: scale(0.98);
+    background: #fee2e2;
+  }
+  .sf-del-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(3px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 99999;
+  }
+  .sf-del-modal-backdrop.open {
+    display: flex;
+  }
+  .sf-del-modal {
+    width: 100%;
+    max-width: 360px;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 20px;
+    padding: 22px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.22);
+    text-align: center;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .sf-del-modal h3 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 800;
+    color: #dc2626;
+  }
+  .sf-del-modal p {
+    margin: 0 0 18px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: #475569;
+  }
+  .sf-del-actions {
+    display: flex;
+    gap: 10px;
+  }
+  .sf-del-actions button {
+    flex: 1;
+    padding: 12px;
+    border-radius: 12px;
+    border: none;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .sf-del-cancel {
+    background: #f1f5f9;
+    color: #334155;
+  }
+  .sf-del-confirm {
+    background: #dc2626;
+    color: #ffffff;
+  }
+</style>
+
+<div id="sfDeleteModal" class="sf-del-modal-backdrop" role="dialog" aria-modal="true">
+  <div class="sf-del-modal">
+    <h3>Usunąć konto?</h3>
+    <p>Ta operacja trwale usunie Twoje konto, zapisane dane logowania oraz wszystkie utworzone talie i postępy nauki z tego urządzenia.</p>
+    <div class="sf-del-actions">
+      <button type="button" class="sf-del-cancel" id="sfCancelDeleteBtn">Anuluj</button>
+      <button type="button" class="sf-del-confirm" id="sfConfirmDeleteBtn">Tak, usuń</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  function detectCurrentEmail() {
+    const stores = [localStorage, sessionStorage];
+    for (const store of stores) {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        const val = store.getItem(key) || '';
+        if (/session|current|active|user|auth/i.test(key)) {
+          const match = val.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+          if (match) return match[0].toLowerCase();
+        }
+      }
+    }
+    const emailEl = document.querySelector('[data-user-email], .user-email, #accountEmail');
+    if (emailEl && emailEl.textContent.includes('@')) {
+      return emailEl.textContent.trim().toLowerCase();
+    }
+    return null;
+  }
+
+  function scrubStorageObject(raw, targetEmail) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return JSON.stringify(
+          targetEmail
+            ? parsed.filter(item => JSON.stringify(item).toLowerCase().indexOf(targetEmail) === -1)
+            : []
+        );
+      }
+      if (parsed && typeof parsed === 'object') {
+        if (targetEmail && parsed[targetEmail]) {
+          delete parsed[targetEmail];
+        }
+        for (const k of Object.keys(parsed)) {
+          if (Array.isArray(parsed[k])) {
+            parsed[k] = targetEmail
+              ? parsed[k].filter(item => JSON.stringify(item).toLowerCase().indexOf(targetEmail) === -1)
+              : [];
+          } else if (parsed[k] && typeof parsed[k] === 'object' && targetEmail && parsed[k][targetEmail]) {
+            delete parsed[k][targetEmail];
+          }
+        }
+        return JSON.stringify(parsed);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function deleteAccountData() {
+    const email = detectCurrentEmail();
+
+    [localStorage, sessionStorage].forEach(store => {
+      const keys = [];
+      for (let i = 0; i < store.length; i++) keys.push(store.key(i));
+
+      keys.forEach(key => {
+        const val = store.getItem(key) || '';
+        const isSessionOrAuth = /session|current|active|logged|remember|token|auth/i.test(key);
+        const isUserList = /users|accounts|saved|vault|credentials/i.test(key);
+        const isDeckData = /deck|cards|progress|streak/i.test(key);
+        const belongsToUser = email && (key.toLowerCase().includes(email) || val.toLowerCase().includes(email));
+
+        if (isSessionOrAuth) {
+          store.removeItem(key);
+        } else if (isUserList) {
+          const updated = scrubStorageObject(val, email);
+          if (updated !== null) store.setItem(key, updated);
+          else store.removeItem(key);
+        } else if (isDeckData) {
+          if (email && val.toLowerCase().includes(email)) {
+            const updated = scrubStorageObject(val, email);
+            if (updated !== null) store.setItem(key, updated);
+            else store.removeItem(key);
+          } else {
+            store.removeItem(key);
+          }
+        } else if (belongsToUser) {
+          store.removeItem(key);
+        }
+      });
+    });
+
+    if (window.name) {
+      const updatedWinName = scrubStorageObject(window.name, email);
+      window.name = updatedWinName !== null ? updatedWinName : '';
+    }
+
+    if (window.indexedDB && typeof indexedDB.databases === 'function') {
+      try {
+        const dbs = await indexedDB.databases();
+        for (const db of dbs) {
+          if (db.name) indexedDB.deleteDatabase(db.name);
+        }
+      } catch (_) {}
+    }
+    ['SmartFlashcardsDB', 'VaultStorageDB', 'sf_vault', 'smart_flashcards'].forEach(name => {
+      try { indexedDB.deleteDatabase(name); } catch (_) {}
+    });
+
+    window.location.reload();
+  }
+
+  function injectDeleteButton() {
+    if (document.getElementById('sfDeleteAccountBtn')) return;
+
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const logoutBtn = buttons.find(btn => /wyloguj/i.test(btn.textContent));
+
+    if (logoutBtn && logoutBtn.parentElement) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.id = 'sfDeleteAccountBtn';
+      delBtn.className = 'sf-delete-account-btn';
+      delBtn.innerHTML = '🗑️ Usuń konto trwale';
+      delBtn.addEventListener('click', () => {
+        document.getElementById('sfDeleteModal').classList.add('open');
+      });
+      logoutBtn.insertAdjacentElement('afterend', delBtn);
+    }
+  }
+
+  const modal = document.getElementById('sfDeleteModal');
+  document.getElementById('sfCancelDeleteBtn').addEventListener('click', () => {
+    modal.classList.remove('open');
+  });
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.classList.remove('open');
+  });
+  document.getElementById('sfConfirmDeleteBtn').addEventListener('click', deleteAccountData);
+
+  const observer = new MutationObserver(injectDeleteButton);
+  observer.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('DOMContentLoaded', injectDeleteButton);
+  injectDeleteButton();
+})();
+</script>
+<!-- === MODUŁ USUWANIA KONTA  === -->
+<style>
+  .sf-delete-account-btn {
+    width: 100%;
+    margin-top: 12px;
+    padding: 13px 16px;
+    border: 1.5px solid #fecaca;
+    border-radius: 14px;
+    background: #fef2f2;
+    color: #dc2626;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: background 0.2s, transform 0.1s;
+  }
+  .sf-delete-account-btn:active {
+    transform: scale(0.98);
+    background: #fee2e2;
+  }
+  .sf-del-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(3px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 99999;
+  }
+  .sf-del-modal-backdrop.open {
+    display: flex;
+  }
+  .sf-del-modal {
+    width: 100%;
+    max-width: 360px;
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 20px;
+    padding: 22px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.22);
+    text-align: center;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .sf-del-modal h3 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 800;
+    color: #dc2626;
+  }
+  .sf-del-modal p {
+    margin: 0 0 18px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: #475569;
+  }
+  .sf-del-actions {
+    display: flex;
+    gap: 10px;
+  }
+  .sf-del-actions button {
+    flex: 1;
+    padding: 12px;
+    border-radius: 12px;
+    border: none;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .sf-del-cancel {
+    background: #f1f5f9;
+    color: #334155;
+  }
+  .sf-del-confirm {
+    background: #dc2626;
+    color: #ffffff;
+  }
+</style>
+
+<div id="sfDeleteModal" class="sf-del-modal-backdrop" role="dialog" aria-modal="true">
+  <div class="sf-del-modal">
+    <h3>Usunąć konto?</h3>
+    <p>Ta operacja trwale usunie Twoje konto, zapisane dane logowania oraz wszystkie utworzone talie i postępy nauki z tego urządzenia.</p>
+    <div class="sf-del-actions">
+      <button type="button" class="sf-del-cancel" id="sfCancelDeleteBtn">Anuluj</button>
+      <button type="button" class="sf-del-confirm" id="sfConfirmDeleteBtn">Tak, usuń</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  function detectCurrentEmail() {
+    const stores = [localStorage, sessionStorage];
+    for (const store of stores) {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        const val = store.getItem(key) || '';
+        if (/session|current|active|user|auth/i.test(key)) {
+          const match = val.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+          if (match) return match[0].toLowerCase();
+        }
+      }
+    }
+    const emailEl = document.querySelector('[data-user-email], .user-email, #accountEmail');
+    if (emailEl && emailEl.textContent.includes('@')) {
+      return emailEl.textContent.trim().toLowerCase();
+    }
+    return null;
+  }
+
+  function scrubStorageObject(raw, targetEmail) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return JSON.stringify(
+          targetEmail
+            ? parsed.filter(item => JSON.stringify(item).toLowerCase().indexOf(targetEmail) === -1)
+            : []
+        );
+      }
+      if (parsed && typeof parsed === 'object') {
+        if (targetEmail && parsed[targetEmail]) {
+          delete parsed[targetEmail];
+        }
+        for (const k of Object.keys(parsed)) {
+          if (Array.isArray(parsed[k])) {
+            parsed[k] = targetEmail
+              ? parsed[k].filter(item => JSON.stringify(item).toLowerCase().indexOf(targetEmail) === -1)
+              : [];
+          } else if (parsed[k] && typeof parsed[k] === 'object' && targetEmail && parsed[k][targetEmail]) {
+            delete parsed[k][targetEmail];
+          }
+        }
+        return JSON.stringify(parsed);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function deleteAccountData() {
+    const email = detectCurrentEmail();
+
+    [localStorage, sessionStorage].forEach(store => {
+      const keys = [];
+      for (let i = 0; i < store.length; i++) keys.push(store.key(i));
+
+      keys.forEach(key => {
+        const val = store.getItem(key) || '';
+        const isSessionOrAuth = /session|current|active|logged|remember|token|auth/i.test(key);
+        const isUserList = /users|accounts|saved|vault|credentials/i.test(key);
+        const isDeckData = /deck|cards|progress|streak/i.test(key);
+        const belongsToUser = email && (key.toLowerCase().includes(email) || val.toLowerCase().includes(email));
+
+        if (isSessionOrAuth) {
+          store.removeItem(key);
+        } else if (isUserList) {
+          const updated = scrubStorageObject(val, email);
+          if (updated !== null) store.setItem(key, updated);
+          else store.removeItem(key);
+        } else if (isDeckData) {
+          if (email && val.toLowerCase().includes(email)) {
+            const updated = scrubStorageObject(val, email);
+            if (updated !== null) store.setItem(key, updated);
+            else store.removeItem(key);
+          } else {
+            store.removeItem(key);
+          }
+        } else if (belongsToUser) {
+          store.removeItem(key);
+        }
+      });
+    });
+
+    if (window.name) {
+      const updatedWinName = scrubStorageObject(window.name, email);
+      window.name = updatedWinName !== null ? updatedWinName : '';
+    }
+
+    if (window.indexedDB && typeof indexedDB.databases === 'function') {
+      try {
+        const dbs = await indexedDB.databases();
+        for (const db of dbs) {
+          if (db.name) indexedDB.deleteDatabase(db.name);
+        }
+      } catch (_) {}
+    }
+    ['SmartFlashcardsDB', 'VaultStorageDB', 'sf_vault', 'smart_flashcards'].forEach(name => {
+      try { indexedDB.deleteDatabase(name); } catch (_) {}
+    });
+
+    window.location.reload();
+  }
+
+  function injectDeleteButton() {
+    if (document.getElementById('sfDeleteAccountBtn')) return;
+
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const logoutBtn = buttons.find(btn => /wyloguj/i.test(btn.textContent));
+
+    if (logoutBtn && logoutBtn.parentElement) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.id = 'sfDeleteAccountBtn';
+      delBtn.className = 'sf-delete-account-btn';
+      delBtn.innerHTML = '🗑️ Usuń konto trwale';
+      delBtn.addEventListener('click', () => {
+        document.getElementById('sfDeleteModal').classList.add('open');
+      });
+      logoutBtn.insertAdjacentElement('afterend', delBtn);
+    }
+  }
+
+  const modal = document.getElementById('sfDeleteModal');
+  document.getElementById('sfCancelDeleteBtn').addEventListener('click', () => {
+    modal.classList.remove('open');
+  });
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.classList.remove('open');
+  });
+  document.getElementById('sfConfirmDeleteBtn').addEventListener('click', deleteAccountData);
+
+  const observer = new MutationObserver(injectDeleteButton);
+  observer.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('DOMContentLoaded', injectDeleteButton);
+  injectDeleteButton();
+})();
+</script>
+</body>
+</html>
